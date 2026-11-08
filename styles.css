@@ -37,4 +37,60 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;opa
 .brand-art-panel img{display:block;width:100%;height:auto;aspect-ratio:1024/577;object-fit:cover}
 .brand-art-caption{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:9px;padding:13px 17px;background:linear-gradient(90deg,#020702ed,#020702a8);color:#baffad;font-size:9px;letter-spacing:1.5px;text-shadow:0 0 12px #39ff1480}
 .brand-art-caption b{margin-left:auto;color:#39ff14;font-size:8px}
-@media(max-width:760px){.brand-art-caption{font-size:8px;padding:10px}.brand-art-caption b{font-size:7px}}
+@media(max-width:760px){.brand-art-caption{font-size:8px;padding:10px}.brand-art-caption b{font-size:7px}} 
+/* Hero two-column layout */
+.hero {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  align-items: center;
+  gap: 48px;
+}
+
+.secure-card {
+  position: relative;
+  padding: 32px;
+  border: 1px solid rgba(34, 255, 26, 0.35);
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(34, 255, 26, 0.08), rgba(0, 0, 0, 0.55));
+  box-shadow: 0 0 40px rgba(34, 255, 26, 0.08);
+  backdrop-filter: blur(6px);
+}
+
+.secure-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 18px;
+  font-size: 24px;
+  border-radius: 14px;
+  background: rgba(34, 255, 26, 0.12);
+  border: 1px solid rgba(34, 255, 26, 0.4);
+}
+
+.secure-card h3 {
+  margin: 0 0 14px;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 20px;
+  letter-spacing: 0.04em;
+  color: #22ff1a;
+}
+
+.secure-card p {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.secure-thanks {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-weight: 600;
+  color: #fff;
+}
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; }
+}
