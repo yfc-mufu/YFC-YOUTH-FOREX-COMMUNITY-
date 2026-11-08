@@ -154,7 +154,85 @@
         grid.price || "Contact for price";
     }
   }
+  
+  // ==========================================
+  // GENERAL WEBSITE HELPERS
+  // ==========================================
 
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[char]));
+  }
+
+  function money(value, currency = "USD") {
+    if (value === null || value === undefined || value === "") {
+      return "Awaiting quote";
+    }
+
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency
+    }).format(Number(value));
+  }
+
+  function toast(message) {
+    if (!$("toast")) {
+      console.log(message);
+      return;
+    }
+
+    $("toast").textContent = message;
+    $("toast").classList.add("show");
+
+    setTimeout(() => {
+      $("toast")?.classList.remove("show");
+    }, 3200);
+  }
+
+  function open(id) {
+    $(id)?.classList.add("open");
+  }
+
+  function closeAll() {
+    $$(".modal").forEach(modal => {
+      modal.classList.remove("open");
+    });
+  }
+
+  async function currentUser() {
+    if (!sb) return null;
+
+    const { data, error } = await sb.auth.getUser();
+
+    if (error) return null;
+
+    return data.user;
+  }
+
+  function getUserName(user) {
+    const metadata = user?.user_metadata || {};
+
+    return (
+      `${metadata.first_name || ""} ${metadata.last_name || ""}`.trim() ||
+      metadata.full_name ||
+      user?.email?.split("@")[0] ||
+      "YFC Member"
+    );
+  }
+
+  function getInitials(name) {
+    return name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(part => part[0].toUpperCase())
+      .join("") || "Y";
+  }
 
   // ==========================================
   // ADDITIONAL STYLES
