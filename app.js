@@ -36,6 +36,7 @@
   let activeTab = "overview";
   let isAdmin = false;
   let savedBotSettings = {};
+  let publicSettings = {};
 
   const $ = id => document.getElementById(id);
   const $$ = selector => [...document.querySelectorAll(selector)];
@@ -2147,6 +2148,8 @@
 
     if (error || !settings) return;
 
+    publicSettings = settings;
+
     const links = [
       ["waLink", settings.whatsapp_url],
       ["discordLink", settings.discord_url],
@@ -2224,6 +2227,196 @@
   }
 
   // ==========================================
+  // LEFT SIDEBAR MENU
+  // ==========================================
+
+  // Edit this list to add, remove or rename menu items.
+  // Use ONE of: scroll (CSS selector on this page), url (link or function), soon (shows "coming soon")
+  const SIDEBAR_ITEMS = [
+    { icon: "🤖", label: "YFC Bots", scroll: ".bot-card" },
+    { icon: "📈", label: "YFC Indicators", soon: true },
+    { icon: "🧠", label: "YFC Strategies", soon: true },
+    { icon: "📘", label: "Using YFC", soon: true },
+    { icon: "🎬", label: "YFC Reels", soon: true },
+    { icon: "📸", label: "YFC Instagram", url: () => publicSettings.instagram_url },
+    { icon: "💬", label: "YFC Discord Updates", url: () => publicSettings.discord_url }
+  ];
+
+  function initSidebar() {
+    if ($("yfcSidebar")) return;
+
+    const sideStyle = document.createElement("style");
+
+    sideStyle.textContent = `
+      .yfc-fab {
+        position:fixed; left:14px; top:96px; z-index:9990;
+        width:52px; height:52px; border-radius:50%;
+        border:1px solid rgba(180,255,70,.5);
+        background:#101510; color:#b7ff54;
+        font:800 14px/1 inherit; letter-spacing:.5px;
+        cursor:pointer; box-shadow:0 6px 20px rgba(0,0,0,.35);
+      }
+
+      .yfc-fab-box {
+        position:fixed; left:14px; top:156px; z-index:9990;
+        padding:10px 16px; border-radius:10px;
+        border:1px solid rgba(180,255,70,.35);
+        background:#101510; color:#fff; font:inherit; font-size:13px;
+        cursor:pointer; display:none;
+        box-shadow:0 6px 20px rgba(0,0,0,.35);
+      }
+
+      .yfc-fab-box.show { display:block; }
+
+      .yfc-side-overlay {
+        position:fixed; inset:0; z-index:9998;
+        background:rgba(0,0,0,.55);
+        opacity:0; pointer-events:none; transition:opacity .25s;
+      }
+
+      .yfc-side-overlay.open { opacity:1; pointer-events:auto; }
+
+      .yfc-sidebar {
+        position:fixed; top:0; bottom:0; left:0; z-index:9999;
+        width:290px; max-width:85vw;
+        display:flex; flex-direction:column;
+        background:#0d120d; color:#fff;
+        border-right:1px solid rgba(180,255,70,.25);
+        transform:translateX(-100%); transition:transform .28s ease;
+      }
+
+      .yfc-sidebar.open { transform:translateX(0); }
+
+      .yfc-side-head {
+        display:flex; align-items:center; justify-content:space-between;
+        padding:18px 18px 14px;
+        border-bottom:1px solid rgba(180,255,70,.15);
+        font-size:20px; color:#b7ff54;
+      }
+
+      .yfc-side-head button {
+        background:none; border:0; color:#fff; font-size:20px; cursor:pointer;
+      }
+
+      .yfc-side-list { flex:1; overflow-y:auto; padding:10px; }
+
+      .yfc-side-item {
+        display:flex; align-items:center; gap:12px;
+        width:100%; padding:13px 14px; margin-bottom:4px;
+        border:0; border-radius:10px;
+        background:transparent; color:inherit;
+        font:inherit; font-size:14px; text-align:left; cursor:pointer;
+      }
+
+      .yfc-side-item:hover { background:rgba(180,255,70,.1); }
+
+      .yfc-side-foot {
+        padding:10px;
+        border-top:1px solid rgba(180,255,70,.15);
+      }
+    `;
+
+    document.head.appendChild(sideStyle);
+
+    const wrap = document.createElement("div");
+
+    wrap.innerHTML = `
+      <button type="button" class="yfc-fab" id="yfcFab"
+        aria-label="YFC menu">YFC</button>
+
+      <button type="button" class="yfc-fab-box" id="yfcFabBox">☰ Menu</button>
+
+      <div class="yfc-side-overlay" id="yfcSideOverlay"></div>
+
+      <aside class="yfc-sidebar" id="yfcSidebar" aria-hidden="true">
+        <div class="yfc-side-head">
+          <b>YFC</b>
+          <button type="button" id="yfcSideClose" aria-label="Close menu">✕</button>
+        </div>
+
+        <nav class="yfc-side-list">
+          ${SIDEBAR_ITEMS.map((item, i) => `
+            <button type="button" class="yfc-side-item" data-side="${i}">
+              <span>${item.icon}</span>${esc(item.label)}
+            </button>
+          `).join("")}
+        </nav>
+
+        <div class="yfc-side-foot">
+          <button type="button" class="yfc-side-item" id="yfcSideHelp">
+            <span>🛟</span>Help Center &amp; Support
+          </button>
+        </div>
+      </aside>
+    `;
+
+    document.body.appendChild(wrap);
+
+    const sidebar = $("yfcSidebar");
+    const overlay = $("yfcSideOverlay");
+    const fabBox = $("yfcFabBox");
+
+    function openSide() {
+      fabBox.classList.remove("show");
+      sidebar.classList.add("open");
+      overlay.classList.add("open");
+      sidebar.setAttribute("aria-hidden", "false");
+    }
+
+    function closeSide() {
+      sidebar.classList.remove("open");
+      overlay.classList.remove("open");
+      sidebar.setAttribute("aria-hidden", "true");
+    }
+
+    $("yfcFab").onclick = () => fabBox.classList.toggle("show");
+    fabBox.onclick = openSide;
+    overlay.onclick = closeSide;
+    $("yfcSideClose").onclick = closeSide;
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeSide();
+    });
+
+    document.addEventListener("click", event => {
+      if (!event.target.closest("#yfcFab, #yfcFabBox")) {
+        fabBox.classList.remove("show");
+      }
+    });
+
+    $$("[data-side]").forEach(button => {
+      button.onclick = () => {
+        const item = SIDEBAR_ITEMS[Number(button.dataset.side)];
+
+        closeSide();
+
+        if (item.scroll) {
+          const target = document.querySelector(item.scroll);
+          (target?.closest("section") || target)?.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+          });
+          return;
+        }
+
+        const url = typeof item.url === "function" ? item.url() : item.url;
+
+        if (url) {
+          window.open(url, "_blank", "noopener");
+          return;
+        }
+
+        toast(item.label + " is coming soon.");
+      };
+    });
+
+    $("yfcSideHelp").onclick = () => {
+      closeSide();
+      showDashboard("tickets");
+    };
+  }
+
+  // ==========================================
   // START WEBSITE
   // ==========================================
 
@@ -2233,5 +2426,6 @@
 
   refreshHeader();
   loadPublicSettings();
+  initSidebar();
 
 })();
