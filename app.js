@@ -1648,6 +1648,8 @@
       ...new Set([...Object.keys(BOT_DEFAULTS), ...Object.keys(bots)])
     ];
 
+    const heroUrl = value.pages?._site?.heroImage || "";
+
     $("panelBody").innerHTML = `
       <h3>Website settings</h3>
 
@@ -1669,6 +1671,24 @@
 
         <label>Crypto payment instructions</label>
         <textarea id="setCrypto" rows="3">${esc(value.crypto_instructions || "")}</textarea>
+
+        <div class="bot-detail-section">
+          <h3>Front page image</h3>
+
+          ${
+            heroUrl
+              ? `<img class="yfc-image-preview" src="${esc(heroUrl)}" alt="">`
+              : '<p class="yfc-bot-help">No custom image set yet.</p>'
+          }
+
+          <input type="file" id="setHeroImage"
+            accept="image/png,image/jpeg,image/webp,image/gif">
+
+          <p class="yfc-bot-help">
+            Replaces the big image on the front page.
+            Choose a file, then press Save settings.
+          </p>
+        </div>
 
         <div class="bot-detail-section">
           <h3>Order controls</h3>
@@ -1715,6 +1735,23 @@
         updatedBots[n] = { ...(bots[n] || {}), enabled: box.checked };
       });
 
+      let heroPages = null;
+      const heroFile = $("setHeroImage").files[0];
+
+      if (heroFile) {
+        try {
+          const url = await uploadBotImage(heroFile, "front-page");
+
+          heroPages = {
+            ...(value.pages || {}),
+            _site: { ...(value.pages?._site || {}), heroImage: url }
+          };
+        } catch (error) {
+          toast(error.message || "Image upload failed.");
+          return;
+        }
+      }
+
       const payload = {
         whatsapp_url: $("setWa").value.trim(),
         discord_url: $("setDiscord").value.trim(),
@@ -1726,6 +1763,8 @@
         tickets_enabled: $("setTickets").checked,
         bots: updatedBots
       };
+
+      if (heroPages) payload.pages = heroPages;
 
       const { error } = await sb
         .from("yfc_settings")
@@ -2151,6 +2190,30 @@
   }
 
   // ==========================================
+  // FRONT PAGE IMAGE (set from Site settings)
+  // ==========================================
+
+  function applyHeroImage() {
+    const url = savedPages?._site?.heroImage;
+
+    if (!url) return;
+
+    const candidates = $$("img").filter(img =>
+      /youth forex community/i.test(img.alt || "")
+    );
+
+    const nearText = img =>
+      (img.parentElement?.textContent || "") +
+      (img.parentElement?.parentElement?.textContent || "");
+
+    const hero =
+      candidates.find(img => /learn/i.test(nearText(img))) ||
+      (candidates.length === 1 ? candidates[0] : null);
+
+    if (hero && hero.getAttribute("src") !== url) hero.src = url;
+  }
+
+  // ==========================================
   // PUBLIC WEBSITE SETTINGS
   // ==========================================
 
@@ -2189,6 +2252,7 @@
     applySavedBotSettings(settings);
 
     renderPublicBotCards();
+    applyHeroImage();
     refreshOpenPage();
 
     const bots = settings.bots || {};
@@ -2508,13 +2572,13 @@
           : ""
       }
 
-      <nav class="yfc-hbar">
+      <div class="yfc-hbar">
         ${HOME_BAR.map(key => `
           <button type="button" class="yfc-hbtn" data-yfc-go="${key}">
             ${SECTIONS[key].icon} ${esc(SECTIONS[key].label)}
           </button>
         `).join("")}
-      </nav>
+      </div>
     `;
 
     bar.querySelector("[data-yfc-menu]").onclick = openSide;
@@ -3261,16 +3325,29 @@
         font-size:20px; cursor:pointer;
       }
 
-      .yfc-side-list { flex:1; overflow-y:auto; padding:10px; }
+      .yfc-side-list {
+        flex:1 1 auto; overflow-y:auto; padding:10px;
+        display:flex !important;
+        flex-direction:column !important;
+        align-items:stretch !important;
+        justify-content:flex-start !important;
+        gap:4px !important;
+        position:static !important;
+        height:auto !important;
+        background:transparent !important;
+      }
 
       .yfc-side-item {
-        display:flex; align-items:center; gap:12px;
-        width:100%; padding:13px 14px; margin-bottom:4px;
+        display:flex !important; align-items:center; gap:12px;
+        width:100% !important; padding:13px 14px; margin:0 !important;
         border:0; border-radius:10px;
         background:transparent; color:inherit;
         font:inherit; font-size:14px; text-align:left;
+        white-space:nowrap;
         cursor:pointer;
       }
+
+      .yfc-side-item span { width:24px; text-align:center; flex:0 0 24px; }
 
       .yfc-side-item:hover, .yfc-side-item.active {
         background:rgba(180,255,70,.12);
@@ -3331,7 +3408,7 @@
           <button type="button" id="yfcSideClose" aria-label="Close menu">✕</button>
         </div>
 
-        <nav class="yfc-side-list">
+        <div class="yfc-side-list">
           <button type="button" class="yfc-side-item" data-side="home">
             <span>🏠</span>Home
           </button>
@@ -3341,7 +3418,7 @@
               <span>${SECTIONS[key].icon}</span>${esc(SECTIONS[key].label)}
             </button>
           `).join("")}
-        </nav>
+        </div>
 
         <div class="yfc-side-foot">
           <button type="button" class="yfc-side-item" id="yfcSideHelp">
