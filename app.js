@@ -358,6 +358,27 @@
       overflow-wrap:anywhere;
     }
 
+    .yfc-status-box {
+      padding:14px 16px;
+      margin:12px 0;
+      border-radius:10px;
+      border:1px solid rgba(180,255,70,.3);
+      background:rgba(180,255,70,.07);
+      line-height:1.6;
+      overflow-wrap:anywhere;
+    }
+
+    .yfc-status-box b { display:block; margin-bottom:4px; font-size:15px; }
+    .yfc-status-box.ok { border-color:rgba(80,255,120,.55); background:rgba(80,255,120,.10); }
+    .yfc-status-box.bad { border-color:rgba(255,90,90,.6); background:rgba(255,90,90,.10); }
+    .yfc-status-box.wait { border-color:rgba(255,200,0,.5); background:rgba(255,200,0,.08); }
+
+    .yfc-note-box {
+      width:100%;
+      box-sizing:border-box;
+      margin:6px 0 10px;
+    }
+
     .yfc-bot-editor {
       padding:16px;
       margin:16px 0;
@@ -1276,22 +1297,78 @@
   }
 
   // ==========================================
-  // ORDER STATUS UPDATE
+  // ORDER STATUS UPDATE (approve / reject + message)
   // ==========================================
 
-  async function updateOrder(id, status) {
+  async function updateOrder(id, status, note) {
     const { error } = await sb
       .from("yfc_orders")
-      .update({ status })
+      .update({ status, admin_note: note || null })
       .eq("id", id);
 
     if (error) {
-      toast(error.message);
+      toast(
+        /admin_note/i.test(error.message)
+          ? "Database setup missing: add the 'admin_note' column to yfc_orders in Supabase."
+          : error.message
+      );
       return;
     }
 
-    toast("Order status updated.");
+    toast(
+      status === "approved"
+        ? "Order approved. The customer will see your message in My Orders."
+        : "Order rejected. The customer will see your reason in My Orders."
+    );
+
     await renderOrders();
+  }
+
+  // The message a customer sees on each of their orders
+  function customerStatusBox(order) {
+    const note = String(order.admin_note || "").trim();
+
+    if (order.status === "approved") {
+      return `
+        <div class="yfc-status-box ok">
+          <b>✅ Your order has been approved</b>
+          ${
+            note
+              ? `<span>Message from YFC: ${esc(note)}</span>`
+              : "<span>We will send your bot to your registered Gmail address.</span>"
+          }
+        </div>
+      `;
+    }
+
+    if (order.status === "rejected") {
+      return `
+        <div class="yfc-status-box bad">
+          <b>❌ Your order has been rejected</b>
+          ${
+            note
+              ? `<span>Reason: ${esc(note)}</span>`
+              : "<span>Please contact YFC support for more information.</span>"
+          }
+        </div>
+      `;
+    }
+
+    if (order.status === "payment_submitted") {
+      return `
+        <div class="yfc-status-box wait">
+          <b>⏳ Payment submitted</b>
+          <span>YFC is verifying your payment. You will see the result here.</span>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="yfc-status-box wait">
+        <b>📝 Order received</b>
+        <span>Please send your payment and submit the payment details below.</span>
+      </div>
+    `;
   }
 
   // ==========================================
@@ -1345,6 +1422,8 @@
         return `
           <div class="yfc-order-card">
             <h3>${esc(order.bot_name)}</h3>
+
+            ${isAdmin ? "" : customerStatusBox(order)}
 
             <p><b>Order ID:</b> ${esc(order.id)}</p>
 
@@ -1433,6 +1512,13 @@
               isAdmin
                 ? `
                   <div class="bot-detail-section">
+                    <label>Message / reason for the customer
+                      (shown in their My Orders)</label>
+
+                    <textarea class="yfc-note-box" rows="2"
+                      data-note="${esc(order.id)}"
+                      placeholder="Example: Payment not received on BEP20 network.">${esc(order.admin_note || "")}</textarea>
+
                     <button class="mini-btn"
                       data-approve="${esc(order.id)}">
                       Approve order
@@ -1469,14 +1555,29 @@
     });
 
     if (isAdmin) {
+      const noteFor = id =>
+        ($$("[data-note]").find(box => box.dataset.note === id)?.value || "").trim();
+
       $$("[data-approve]").forEach(button => {
         button.onclick = () =>
-          updateOrder(button.dataset.approve, "approved");
+          updateOrder(
+            button.dataset.approve,
+            "approved",
+            noteFor(button.dataset.approve)
+          );
       });
 
       $$("[data-reject]").forEach(button => {
-        button.onclick = () =>
-          updateOrder(button.dataset.reject, "rejected");
+        button.onclick = () => {
+          const reason = noteFor(button.dataset.reject);
+
+          if (!reason) {
+            toast("Please type the reason for rejection first.");
+            return;
+          }
+
+          updateOrder(button.dataset.reject, "rejected", reason);
+        };
       });
 
       $$("[data-proof]").forEach(button => {
@@ -2625,6 +2726,10 @@
             ${SECTIONS[key].icon} ${esc(SECTIONS[key].label)}
           </button>
         `).join("")}
+
+        <button type="button" class="yfc-hbtn" data-yfc-orders>
+          📦 My Orders
+        </button>
       </div>
     `;
 
@@ -2635,6 +2740,13 @@
     bar.querySelectorAll("[data-yfc-go]").forEach(button => {
       button.onclick = () => goTo(button.dataset.yfcGo);
     });
+
+    // My Orders: opens the dashboard on the orders tab
+    // (asks the visitor to sign in first if they are not logged in)
+    bar.querySelector("[data-yfc-orders]").onclick = () => {
+      closeSide();
+      showDashboard("orders");
+    };
 
     return bar;
   }
