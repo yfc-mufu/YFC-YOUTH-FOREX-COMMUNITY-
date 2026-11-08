@@ -37,6 +37,7 @@
   const $ = id => document.getElementById(id);
   const $$ = selector => [...document.querySelectorAll(selector)];
 
+
   // ==========================================
   // DEFAULT BOT DETAILS
   // ==========================================
@@ -44,8 +45,10 @@
   const BOT_DEFAULTS = {
     "MUFU BOT": {
       description:
-        "MUFU BOT is an automated trading Expert Advisor designed for MetaTrader 5. Learn about its features, setup process and trading risks before purchasing.",
+        "MUFU BOT is an automated trading Expert Advisor designed for MetaTrader 5.",
       price: "",
+      image: "",
+      enabled: true,
       platforms: [
         "MetaTrader 5 (MT5)",
         "Windows VPS or Windows computer",
@@ -64,8 +67,10 @@
 
     "YFC GRID BOT": {
       description:
-        "YFC GRID BOT is a grid-style automated trading Expert Advisor for MetaTrader 5. Understand its order placement, grid configuration and trading risks before using it.",
+        "YFC GRID BOT is a grid-style automated trading Expert Advisor for MetaTrader 5.",
       price: "",
+      image: "",
+      enabled: true,
       platforms: [
         "MetaTrader 5 (MT5)",
         "Windows VPS or Windows computer",
@@ -83,101 +88,50 @@
     }
   };
 
-  function esc(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    }[char]));
-  }
-
-  function money(value, currency = "USD") {
-    if (value === null || value === undefined || value === "") {
-      return "Awaiting quote";
-    }
-
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency
-    }).format(Number(value));
-  }
-
-  function toast(message) {
-    if (!$("toast")) {
-      console.log(message);
-      return;
-    }
-
-    $("toast").textContent = message;
-    $("toast").classList.add("show");
-
-    setTimeout(() => {
-      $("toast")?.classList.remove("show");
-    }, 3200);
-  }
-
-  function open(id) {
-    $(id)?.classList.add("open");
-  }
-
-  function closeAll() {
-    $$(".modal").forEach(modal => {
-      modal.classList.remove("open");
-    });
-  }
-
-  async function currentUser() {
-    if (!sb) return null;
-
-    const { data, error } = await sb.auth.getUser();
-
-    if (error) return null;
-
-    return data.user;
-  }
-
-  function getUserName(user) {
-    const metadata = user?.user_metadata || {};
-
-    return (
-      `${metadata.first_name || ""} ${metadata.last_name || ""}`.trim() ||
-      metadata.full_name ||
-      user?.email?.split("@")[0] ||
-      "YFC Member"
-    );
-  }
-
-  function getInitials(name) {
-    return name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map(part => part[0].toUpperCase())
-      .join("") || "Y";
-  }
-
   // ==========================================
   // BOT SETTINGS HELPERS
   // ==========================================
 
-  function getBotDetails(name) {
-    const defaults = BOT_DEFAULTS[name];
+  function getBotNames() {
+    return [...new Set([
+      ...Object.keys(BOT_DEFAULTS),
+      ...Object.keys(savedBotSettings || {})
+    ])];
+  }
 
-    if (!defaults) return null;
+  function getBotDetails(name) {
+    const defaults = BOT_DEFAULTS[name] || {
+      description: "",
+      price: "",
+      image: "",
+      enabled: true,
+      platforms: ["MetaTrader 5 (MT5)"],
+      features: [],
+      videos: [],
+      risk:
+        "Trading involves substantial risk. Past performance does not guarantee future results. Always test on a demo account first."
+    };
 
     const saved = savedBotSettings[name] || {};
 
     return {
       ...defaults,
       ...saved,
+
+      name,
+
+      image: saved.image || defaults.image || "",
+
+      enabled: saved.enabled !== false,
+
       features: Array.isArray(saved.features)
         ? saved.features
         : defaults.features,
+
       platforms: Array.isArray(saved.platforms)
         ? saved.platforms
         : defaults.platforms,
+
       videos: Array.isArray(saved.videos)
         ? saved.videos
         : defaults.videos
@@ -187,19 +141,20 @@
   function applySavedBotSettings(settings) {
     savedBotSettings = settings?.bots || {};
 
-    Object.keys(BOT_DEFAULTS).forEach(name => {
-      const details = getBotDetails(name);
+    const mufu = getBotDetails("MUFU BOT");
+    const grid = getBotDetails("YFC GRID BOT");
 
-      const priceId =
-        name === "MUFU BOT" ? "mufuPrice" : "gridPrice";
+    if ($("mufuPrice")) {
+      $("mufuPrice").textContent =
+        mufu.price || "Contact for price";
+    }
 
-      const priceElement = $(priceId);
-
-      if (priceElement && details?.price) {
-        priceElement.textContent = details.price;
-      }
-    });
+    if ($("gridPrice")) {
+      $("gridPrice").textContent =
+        grid.price || "Contact for price";
+    }
   }
+
 
   // ==========================================
   // ADDITIONAL STYLES
