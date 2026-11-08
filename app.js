@@ -99,11 +99,19 @@
     ])];
   }
 
+   function getBotNames() {
+    return [...new Set([
+      ...Object.keys(BOT_DEFAULTS),
+      ...Object.keys(savedBotSettings || {})
+    ])].filter(name => savedBotSettings[name]?.deleted !== true);
+  }
+
   function getBotDetails(name) {
     const defaults = BOT_DEFAULTS[name] || {
       description: "",
       price: "",
       image: "",
+      image_path: "",
       enabled: true,
       platforms: ["MetaTrader 5 (MT5)"],
       features: [],
@@ -117,27 +125,92 @@
     return {
       ...defaults,
       ...saved,
-
       name,
-
       image: saved.image || defaults.image || "",
-
+      image_path: saved.image_path || "",
       enabled: saved.enabled !== false,
-
       features: Array.isArray(saved.features)
         ? saved.features
         : defaults.features,
-
       platforms: Array.isArray(saved.platforms)
         ? saved.platforms
         : defaults.platforms,
-
       videos: Array.isArray(saved.videos)
         ? saved.videos
         : defaults.videos
     };
   }
 
+  function applySavedBotSettings(settings) {
+    savedBotSettings = settings?.bots || {};
+
+    const mufu = getBotDetails("MUFU BOT");
+    const grid = getBotDetails("YFC GRID BOT");
+
+    if ($("mufuPrice")) {
+      $("mufuPrice").textContent = mufu.price || "Contact for price";
+    }
+
+    if ($("gridPrice")) {
+      $("gridPrice").textContent = grid.price || "Contact for price";
+    }
+
+    renderPublicBotCards();
+  }
+
+  // ==========================================
+  // DYNAMIC PUBLIC BOT CARDS
+  // ==========================================
+
+  function renderPublicBotCards() {
+    const container = document.querySelector(".bot-grid");
+    if (!container) return;
+
+    const names = getBotNames();
+
+    container.innerHTML = names.map(name => {
+      const bot = getBotDetails(name);
+      const image = bot.image
+        ? `<img src="${esc(bot.image)}" alt="${esc(name)}" loading="lazy"
+             style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+        : `<div class="bot-art-inner">${esc(name)}</div>`;
+
+      return `
+        <article class="bot-card">
+          <div class="bot-art">
+            ${image}
+          </div>
+          <div class="bot-info">
+            <span class="status">
+              ${bot.enabled ? "AVAILABLE" : "CURRENTLY UNAVAILABLE"}
+            </span>
+            <h3>${esc(name)}</h3>
+            <p>${esc(bot.description || "")}</p>
+            <div class="price">
+              ${esc(bot.price || "Contact for price")}
+            </div>
+            <button class="btn btn-primary" type="button"
+              data-bot="${esc(name)}">
+              View details
+            </button>
+          </div>
+        </article>
+      `;
+    }).join("");
+
+    container.querySelectorAll("[data-bot]").forEach(button => {
+      button.onclick = () => {
+        selectedBot = button.dataset.bot;
+
+        if ($("botModalTitle")) {
+          $("botModalTitle").textContent = selectedBot;
+        }
+
+        renderBotDetails(selectedBot);
+        open("botModal");
+      };
+    });
+  }
   function applySavedBotSettings(settings) {
     savedBotSettings = settings?.bots || {};
 
