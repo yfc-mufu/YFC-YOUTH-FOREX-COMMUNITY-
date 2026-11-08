@@ -2476,28 +2476,6 @@
       icon: "📈", label: "YFC Indicators", singular: "indicator", sellable: true,
       intro: "Trading indicators by YFC."
     },
-    strategies: {
-      icon: "🧠", label: "YFC Strategies", singular: "strategy",
-      intro: "Trading strategies shared by YFC."
-    },
-    using: {
-      icon: "📘", label: "Using YFC", singular: "guide",
-      intro: "Guides and tutorials to help you use YFC products."
-    },
-    reels: {
-      icon: "🎬", label: "YFC Reels", singular: "reel",
-      intro: "Short videos and reels from YFC."
-    },
-    instagram: {
-      icon: "📸", label: "YFC Instagram", singular: "post",
-      intro: "Updates from the YFC Instagram page.",
-      linkKey: "instagram_url", linkLabel: "Open Instagram ↗"
-    },
-    discord: {
-      icon: "💬", label: "YFC Discord Updates", singular: "update",
-      intro: "Latest announcements from the YFC Discord community.",
-      linkKey: "discord_url", linkLabel: "Open Discord ↗"
-    }
   };
 
   let currentPageKey = null;
