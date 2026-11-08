@@ -1,10 +1,9 @@
-
 (() => {
   "use strict";
 
-  // ==================================================
-  // YFC WEBSITE CONFIGURATION
-  // ==================================================
+  // ==========================================
+  // YFC CONFIGURATION
+  // ==========================================
 
   const cfg = window.YFC_CONFIG || {};
 
@@ -21,7 +20,6 @@
       )
     : null;
 
-  // YFC PAYMENT INFORMATION
   const YFC_PAYMENT = {
     currency: "USDT",
     network: "BEP20",
@@ -34,13 +32,56 @@
   let selectedBot = "";
   let activeTab = "overview";
   let isAdmin = false;
+  let savedBotSettings = {};
 
   const $ = id => document.getElementById(id);
   const $$ = selector => [...document.querySelectorAll(selector)];
 
-  // ==================================================
-  // SECURITY AND FORMATTING HELPERS
-  // ==================================================
+  // ==========================================
+  // DEFAULT BOT DETAILS
+  // ==========================================
+
+  const BOT_DEFAULTS = {
+    "MUFU BOT": {
+      description:
+        "MUFU BOT is an automated trading Expert Advisor designed for MetaTrader 5. Learn about its features, setup process and trading risks before purchasing.",
+      price: "",
+      platforms: [
+        "MetaTrader 5 (MT5)",
+        "Windows VPS or Windows computer",
+        "Compatible MT5 broker account"
+      ],
+      features: [
+        "Automated trade execution",
+        "Configurable trading settings",
+        "MT5 account integration",
+        "YFC setup assistance"
+      ],
+      videos: [],
+      risk:
+        "Trading involves substantial risk. Automated trading can result in financial losses. Past performance does not guarantee future results. Always test on a demo account first."
+    },
+
+    "YFC GRID BOT": {
+      description:
+        "YFC GRID BOT is a grid-style automated trading Expert Advisor for MetaTrader 5. Understand its order placement, grid configuration and trading risks before using it.",
+      price: "",
+      platforms: [
+        "MetaTrader 5 (MT5)",
+        "Windows VPS or Windows computer",
+        "Compatible MT5 hedging account, where required"
+      ],
+      features: [
+        "Automated grid order management",
+        "Configurable grid parameters",
+        "Basket management settings",
+        "YFC setup assistance"
+      ],
+      videos: [],
+      risk:
+        "Grid trading involves substantial risk. Market trends and volatility can cause significant drawdown and financial losses. Past performance does not guarantee future results. Always test on a demo account first."
+    }
+  };
 
   function esc(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -100,11 +141,8 @@
   function getUserName(user) {
     const metadata = user?.user_metadata || {};
 
-    const first = metadata.first_name || "";
-    const last = metadata.last_name || "";
-
     return (
-      `${first} ${last}`.trim() ||
+      `${metadata.first_name || ""} ${metadata.last_name || ""}`.trim() ||
       metadata.full_name ||
       user?.email?.split("@")[0] ||
       "YFC Member"
@@ -120,55 +158,52 @@
       .join("") || "Y";
   }
 
-  // ==================================================
-  // BOT INFORMATION
-  // ==================================================
+  // ==========================================
+  // BOT SETTINGS HELPERS
+  // ==========================================
 
-  const BOT_DETAILS = {
-    "MUFU BOT": {
-      description:
-        "MUFU BOT is an automated trading Expert Advisor designed for MetaTrader 5. Learn about its features, setup process and trading risks before purchasing.",
+  function getBotDetails(name) {
+    const defaults = BOT_DEFAULTS[name];
 
-      platforms: [
-        "MetaTrader 5 (MT5)",
-        "Windows VPS or Windows computer",
-        "Compatible MT5 broker account"
-      ],
+    if (!defaults) return null;
 
-      features: [
-        "Automated trade execution",
-        "Configurable trading settings",
-        "MT5 account integration",
-        "YFC setup assistance"
-      ],
+    const saved = savedBotSettings[name] || {};
 
-      videos: []
-    },
+    return {
+      ...defaults,
+      ...saved,
+      features: Array.isArray(saved.features)
+        ? saved.features
+        : defaults.features,
+      platforms: Array.isArray(saved.platforms)
+        ? saved.platforms
+        : defaults.platforms,
+      videos: Array.isArray(saved.videos)
+        ? saved.videos
+        : defaults.videos
+    };
+  }
 
-    "YFC GRID BOT": {
-      description:
-        "YFC GRID BOT is a grid-style automated trading Expert Advisor for MetaTrader 5. Understand its order placement, grid configuration and trading risks before using it.",
+  function applySavedBotSettings(settings) {
+    savedBotSettings = settings?.bots || {};
 
-      platforms: [
-        "MetaTrader 5 (MT5)",
-        "Windows VPS or Windows computer",
-        "Compatible MT5 hedging account, where required"
-      ],
+    Object.keys(BOT_DEFAULTS).forEach(name => {
+      const details = getBotDetails(name);
 
-      features: [
-        "Automated grid order management",
-        "Configurable grid parameters",
-        "Basket management settings",
-        "YFC setup assistance"
-      ],
+      const priceId =
+        name === "MUFU BOT" ? "mufuPrice" : "gridPrice";
 
-      videos: []
-    }
-  };
+      const priceElement = $(priceId);
 
-  // ==================================================
-  // ADDITIONAL WEBSITE STYLES
-  // ==================================================
+      if (priceElement && details?.price) {
+        priceElement.textContent = details.price;
+      }
+    });
+  }
+
+  // ==========================================
+  // ADDITIONAL STYLES
+  // ==========================================
 
   const style = document.createElement("style");
 
@@ -279,6 +314,32 @@
       overflow-wrap:anywhere;
     }
 
+    .yfc-bot-editor {
+      padding:16px;
+      margin:16px 0;
+      border:1px solid rgba(180,255,70,.2);
+      border-radius:12px;
+    }
+
+    .yfc-bot-editor label {
+      display:block;
+      margin-top:13px;
+      margin-bottom:6px;
+    }
+
+    .yfc-bot-editor input,
+    .yfc-bot-editor textarea,
+    .yfc-bot-editor select {
+      width:100%;
+      box-sizing:border-box;
+    }
+
+    .yfc-bot-help {
+      font-size:12px;
+      opacity:.7;
+      margin-top:5px;
+    }
+
     @media(max-width:520px) {
       .auth-name-grid {
         grid-template-columns:1fr;
@@ -292,9 +353,9 @@
 
   document.head.appendChild(style);
 
-  // ==================================================
+  // ==========================================
   // HEADER PROFILE
-  // ==================================================
+  // ==========================================
 
   function renderHeaderProfile(user) {
     if (!$("nav")) return;
@@ -311,7 +372,6 @@
     if ($("signupOpen")) $("signupOpen").style.display = "none";
 
     const name = getUserName(user);
-
     const profile = document.createElement("button");
 
     profile.id = "userProfile";
@@ -333,9 +393,9 @@
     renderHeaderProfile(await currentUser());
   }
 
-  // ==================================================
+  // ==========================================
   // AUTHENTICATION
-  // ==================================================
+  // ==========================================
 
   function ensureNameFields() {
     if ($("authNameFields") || !$("authEmail")) return;
@@ -348,24 +408,16 @@
     fields.innerHTML = `
       <label>
         First name
-        <input
-          id="authFirstName"
-          type="text"
-          maxlength="60"
-          autocomplete="given-name"
-          placeholder="First name"
-        >
+        <input id="authFirstName" type="text"
+          maxlength="60" autocomplete="given-name"
+          placeholder="First name">
       </label>
 
       <label>
         Last name
-        <input
-          id="authLastName"
-          type="text"
-          maxlength="60"
-          autocomplete="family-name"
-          placeholder="Last name"
-        >
+        <input id="authLastName" type="text"
+          maxlength="60" autocomplete="family-name"
+          placeholder="Last name">
       </label>
     `;
 
@@ -374,10 +426,7 @@
     if (emailLabel) {
       emailLabel.parentNode.insertBefore(fields, emailLabel);
     } else {
-      $("authEmail").parentNode.insertBefore(
-        fields,
-        $("authEmail")
-      );
+      $("authEmail").parentNode.insertBefore(fields, $("authEmail"));
     }
   }
 
@@ -388,16 +437,12 @@
 
     if ($("authTitle")) {
       $("authTitle").textContent =
-        mode === "signin"
-          ? "Welcome back."
-          : "Create your YFC account";
+        mode === "signin" ? "Welcome back." : "Create your YFC account";
     }
 
     if ($("authSubmit")) {
       $("authSubmit").textContent =
-        mode === "signin"
-          ? "Sign in"
-          : "Create account";
+        mode === "signin" ? "Sign in" : "Create account";
     }
 
     if ($("authNameFields")) {
@@ -415,9 +460,7 @@
 
     if ($("authPassword")) {
       $("authPassword").autocomplete =
-        mode === "signin"
-          ? "current-password"
-          : "new-password";
+        mode === "signin" ? "current-password" : "new-password";
     }
 
     if ($("authSwitch")) {
@@ -428,14 +471,11 @@
     }
 
     if ($("switchAuth")) {
-      $("switchAuth").onclick = () => {
+      $("switchAuth").onclick = () =>
         authModal(mode === "signin" ? "signup" : "signin");
-      };
     }
 
-    if ($("authNotice")) {
-      $("authNotice").textContent = "";
-    }
+    if ($("authNotice")) $("authNotice").textContent = "";
 
     open("authModal");
   }
@@ -490,12 +530,8 @@
             }
           }
         });
-
       } else {
-        result = await sb.auth.signInWithPassword({
-          email,
-          password
-        });
+        result = await sb.auth.signInWithPassword({ email, password });
       }
 
       if (result.error) {
@@ -522,9 +558,9 @@
     };
   }
 
-  // ==================================================
-  // SIGN OUT
-  // ==================================================
+  // ==========================================
+  // SIGN OUT AND AUTH LISTENER
+  // ==========================================
 
   if ($("signOut")) {
     $("signOut").onclick = async () => {
@@ -535,7 +571,6 @@
       if (error) return toast(error.message);
 
       isAdmin = false;
-
       renderHeaderProfile(null);
       closeAll();
 
@@ -543,24 +578,18 @@
     };
   }
 
-  // ==================================================
-  // AUTH STATE LISTENER
-  // ==================================================
-
   if (sb) {
     sb.auth.onAuthStateChange((_event, session) => {
       renderHeaderProfile(session?.user || null);
     });
   }
 
-  // ==================================================
+  // ==========================================
   // GENERAL NAVIGATION
-  // ==================================================
+  // ==========================================
 
   if ($("menuToggle")) {
-    $("menuToggle").onclick = () => {
-      $("nav")?.classList.toggle("open");
-    };
+    $("menuToggle").onclick = () => $("nav")?.classList.toggle("open");
   }
 
   $$("[data-close]").forEach(button => {
@@ -577,15 +606,14 @@
     $("dashboardOpen").onclick = () => showDashboard();
   }
 
-  // ==================================================
-  // BOT DETAILS
-  // ==================================================
+  // ==========================================
+  // BOT DETAILS PAGE
+  // ==========================================
 
   function ensureBotDetailsArea() {
     if ($("botDetailsExtra") || !$("botModalText")) return;
 
     const area = document.createElement("div");
-
     area.id = "botDetailsExtra";
 
     $("botModalText").insertAdjacentElement("afterend", area);
@@ -597,9 +625,16 @@
 
       let videoId = "";
 
-      if (parsed.hostname.includes("youtu.be")) {
+      if (
+        parsed.hostname === "youtu.be" ||
+        parsed.hostname === "www.youtu.be"
+      ) {
         videoId = parsed.pathname.slice(1);
-      } else if (parsed.hostname.includes("youtube.com")) {
+      } else if (
+        parsed.hostname === "youtube.com" ||
+        parsed.hostname === "www.youtube.com" ||
+        parsed.hostname === "m.youtube.com"
+      ) {
         videoId =
           parsed.searchParams.get("v") ||
           parsed.pathname.split("/").pop();
@@ -612,15 +647,13 @@
             src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}"
             title="YFC bot tutorial"
             loading="lazy"
-            allowfullscreen
-          ></iframe>
+            allowfullscreen>
+          </iframe>
         `;
       }
 
       return `
-        <a href="${esc(url)}"
-           target="_blank"
-           rel="noopener">
+        <a href="${esc(url)}" target="_blank" rel="noopener">
           Watch video ↗
         </a>
       `;
@@ -630,7 +663,7 @@
   }
 
   function renderBotDetails(name) {
-    const details = BOT_DETAILS[name];
+    const details = getBotDetails(name);
 
     if (!details || !$("botModalText")) return;
 
@@ -638,12 +671,20 @@
 
     const videos = details.videos.length
       ? details.videos.map(video => `
-          <h4>${esc(video.title)}</h4>
+          <h4>${esc(video.title || "Bot tutorial")}</h4>
           ${videoEmbed(video.url)}
         `).join("")
       : "<p>Working videos and setup tutorials will be added soon.</p>";
 
+    $("botModalText").textContent = details.description;
+
     $("botDetailsExtra").innerHTML = `
+      ${
+        details.price
+          ? `<div class="bot-detail-section"><h3>Price</h3><p>${esc(details.price)}</p></div>`
+          : ""
+      }
+
       <div class="bot-detail-section">
         <h3>About this bot</h3>
         <p>${esc(details.description)}</p>
@@ -652,33 +693,25 @@
       <div class="bot-detail-section">
         <h3>Features</h3>
         <ul class="bot-detail-list">
-          ${details.features.map(item =>
-            `<li>${esc(item)}</li>`
-          ).join("")}
+          ${details.features.map(item => `<li>${esc(item)}</li>`).join("")}
         </ul>
       </div>
 
       <div class="bot-detail-section">
         <h3>Supported platforms</h3>
         <ul class="bot-detail-list">
-          ${details.platforms.map(item =>
-            `<li>${esc(item)}</li>`
-          ).join("")}
+          ${details.platforms.map(item => `<li>${esc(item)}</li>`).join("")}
         </ul>
       </div>
 
       <div class="bot-detail-section">
-        <h3>Working videos and setup tutorials</h3>
+        <h3>Videos and setup tutorials</h3>
         ${videos}
       </div>
 
       <div class="bot-detail-section">
         <h3>Risk disclaimer</h3>
-        <p>
-          Trading involves substantial risk. Automated trading can
-          result in financial losses. Past performance does not
-          guarantee future results. Always test on a demo account first.
-        </p>
+        <p>${esc(details.risk)}</p>
       </div>
     `;
   }
@@ -689,11 +722,6 @@
 
       if ($("botModalTitle")) {
         $("botModalTitle").textContent = selectedBot;
-      }
-
-      if ($("botModalText")) {
-        $("botModalText").textContent =
-          BOT_DETAILS[selectedBot]?.description || "";
       }
 
       renderBotDetails(selectedBot);
@@ -721,9 +749,9 @@
     };
   }
 
-  // ==================================================
+  // ==========================================
   // ADMIN AUTHORIZATION
-  // ==================================================
+  // ==========================================
 
   async function getAdmin() {
     const user = await currentUser();
@@ -739,17 +767,15 @@
     return !error && !!data;
   }
 
-  // ==================================================
+  // ==========================================
   // DASHBOARD
-  // ==================================================
+  // ==========================================
 
   async function showDashboard(tab) {
     if (!sb) {
       open("appModal");
 
-      if ($("appTitle")) {
-        $("appTitle").textContent = "YFC preview";
-      }
+      if ($("appTitle")) $("appTitle").textContent = "YFC preview";
 
       if ($("appContent")) {
         $("appContent").innerHTML = `
@@ -807,7 +833,8 @@
           ["overview", "Overview"],
           ["orders", "Orders & payments"],
           ["tickets", "Tickets"],
-          ["settings", "Site settings"]
+          ["settings", "Site settings"],
+          ["botmanager", "Bot Manager"]
         ]
       : [
           ["overview", "Overview"],
@@ -818,9 +845,7 @@
 
     $("appContent").innerHTML = `
       <div class="tabs">
-        ${tabs.map(item =>
-          tabButton(item[0], item[1])
-        ).join("")}
+        ${tabs.map(item => tabButton(item[0], item[1])).join("")}
       </div>
 
       <div class="panel" id="panelBody">
@@ -840,11 +865,12 @@
     if (activeTab === "orders") return renderOrders();
     if (activeTab === "tickets") return renderTickets();
     if (activeTab === "settings" && isAdmin) return renderSettings();
+    if (activeTab === "botmanager" && isAdmin) return renderBotManager();
   }
 
-  // ==================================================
+  // ==========================================
   // DASHBOARD OVERVIEW
-  // ==================================================
+  // ==========================================
 
   async function renderOverview() {
     const user = await currentUser();
@@ -887,9 +913,7 @@
 
         <div class="stat">
           <small>ACCOUNT</small>
-          <b style="font-size:13px">
-            ${isAdmin ? "ADMIN" : "ACTIVE"}
-          </b>
+          <b style="font-size:13px">${isAdmin ? "ADMIN" : "ACTIVE"}</b>
         </div>
       </div>
 
@@ -897,20 +921,18 @@
         Welcome, ${esc(getUserName(user))}.
         ${
           isAdmin
-            ? "Manage customer orders, payment submissions and support tickets."
+            ? "Manage customer orders, bot details, videos and support tickets."
             : "Request a bot, submit payment details and follow your order status."
         }
       </div>
 
-      <p class="admin-note">
-        Signed in as ${esc(user.email)}
-      </p>
+      <p class="admin-note">Signed in as ${esc(user.email)}</p>
     `;
   }
 
-  // ==================================================
+  // ==========================================
   // NEW BOT ORDER FORM
-  // ==================================================
+  // ==========================================
 
   async function renderNewOrder() {
     const { data: settings, error } = await sb
@@ -927,8 +949,7 @@
     if (settings?.sales_enabled === false) {
       $("panelBody").innerHTML = `
         <div class="notice">
-          New orders are temporarily disabled.
-          Please contact YFC support.
+          New orders are temporarily disabled. Please contact YFC support.
         </div>
       `;
       return;
@@ -941,8 +962,7 @@
     );
 
     if (!available.length) {
-      $("panelBody").textContent =
-        "No bots are currently available.";
+      $("panelBody").textContent = "No bots are currently available.";
       return;
     }
 
@@ -956,93 +976,60 @@
         <label>Select bot</label>
         <select id="orderBot" required>
           ${available.map(bot => `
-            <option
-              value="${esc(bot)}"
-              ${bot === selectedBot ? "selected" : ""}
-            >
+            <option value="${esc(bot)}"
+              ${bot === selectedBot ? "selected" : ""}>
               ${esc(bot)}
             </option>
           `).join("")}
         </select>
 
         <label>Your full name</label>
-        <input
-          id="customerName"
+        <input id="customerName"
           value="${esc(getUserName(user))}"
-          required
-          maxlength="120"
-        >
+          required maxlength="120">
 
         <label>Your Gmail address (bot delivery email)</label>
-        <input
-          id="customerGmail"
-          type="email"
+        <input id="customerGmail" type="email"
           value="${esc(user.email || "")}"
-          placeholder="yourname@gmail.com"
-          required
-        >
+          placeholder="yourname@gmail.com" required>
 
         <label>Your phone number with country code</label>
-        <input
-          id="customerPhone"
-          type="tel"
-          placeholder="+92XXXXXXXXXX"
-          required
-        >
+        <input id="customerPhone" type="tel"
+          placeholder="+92XXXXXXXXXX" required>
 
         <label>Additional details (optional)</label>
-        <textarea
-          id="orderDetails"
-          rows="3"
-          placeholder="Any additional information"
-        ></textarea>
+        <textarea id="orderDetails" rows="3"
+          placeholder="Any additional information"></textarea>
 
         <div class="yfc-payment-box">
-
           <h3>YFC payment instructions</h3>
-
           <p><b>Payment currency:</b> USDT</p>
           <p><b>Network:</b> BEP20 (BNB Smart Chain)</p>
-
           <p>Send your payment to this receiving address:</p>
 
-          <code class="yfc-payment-address">
-            ${YFC_PAYMENT.address}
-          </code>
+          <code class="yfc-payment-address">${YFC_PAYMENT.address}</code>
 
-          <button
-            type="button"
-            class="mini-btn"
-            id="copyYfcWallet"
-          >
+          <button type="button" class="mini-btn" id="copyYfcWallet">
             Copy wallet address
           </button>
 
-          <p style="margin-top:15px">
-            ${esc(YFC_PAYMENT.instruction)}
-          </p>
+          <p style="margin-top:15px">${esc(YFC_PAYMENT.instruction)}</p>
 
           <p class="admin-note">
             Only send USDT using the BEP20 network.
             Do not send using TRC20 or ERC20.
           </p>
-
         </div>
 
         <label>
-          <input
-            type="checkbox"
-            id="paymentAcknowledged"
-            required
-            style="display:inline;width:auto"
-          >
+          <input type="checkbox" id="paymentAcknowledged"
+            required style="display:inline;width:auto">
           I understand the BEP20 payment instructions.
         </label>
 
         <button class="btn btn-primary" type="submit">
           Submit bot request
         </button>
-
       </form>
     `;
 
@@ -1102,35 +1089,14 @@
     };
   }
 
-  // ==================================================
-  // ADMIN ORDER UPDATE
-  // ==================================================
-
-  async function updateOrder(id, status) {
-    const { error } = await sb
-      .from("yfc_orders")
-      .update({ status })
-      .eq("id", id);
-
-    if (error) {
-      toast(error.message);
-      return;
-    }
-
-    toast("Order status updated.");
-
-    await renderOrders();
-  }
-
-  // ==================================================
+  // ==========================================
   // CUSTOMER PAYMENT SUBMISSION
-  // ==================================================
+  // ==========================================
 
   async function submitPayment(form, order) {
     const user = await currentUser();
 
     const file = form.elements.proof.files[0];
-
     const amount = Number(form.elements.amount.value);
     const txid = form.elements.txid.value.trim();
     const platform = form.elements.platform.value;
@@ -1146,13 +1112,8 @@
       return;
     }
 
-    const safeName = file.name.replace(
-      /[^a-zA-Z0-9._-]/g,
-      "_"
-    );
-
-    const path =
-      `${user.id}/${order.id}/${Date.now()}-${safeName}`;
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${user.id}/${order.id}/${Date.now()}-${safeName}`;
 
     const upload = await sb.storage
       .from("payment-proofs")
@@ -1188,9 +1149,7 @@
     }
 
     const updatedDetails =
-      (order.details || "") +
-      "\n\nPAYMENT SUBMISSION:\n" +
-      reference;
+      (order.details || "") + "\n\nPAYMENT SUBMISSION:\n" + reference;
 
     const { error: orderError } = await sb
       .from("yfc_orders")
@@ -1212,9 +1171,28 @@
     await renderOrders();
   }
 
-  // ==================================================
-  // ORDERS AND PAYMENT ADMIN PANEL
-  // ==================================================
+  // ==========================================
+  // ORDER STATUS UPDATE
+  // ==========================================
+
+  async function updateOrder(id, status) {
+    const { error } = await sb
+      .from("yfc_orders")
+      .update({ status })
+      .eq("id", id);
+
+    if (error) {
+      toast(error.message);
+      return;
+    }
+
+    toast("Order status updated.");
+    await renderOrders();
+  }
+
+  // ==========================================
+  // ORDERS AND PAYMENTS
+  // ==========================================
 
   async function renderOrders() {
     const user = await currentUser();
@@ -1224,9 +1202,7 @@
       .select("*")
       .order("created_at", { ascending: false });
 
-    if (!isAdmin) {
-      query = query.eq("user_id", user.id);
-    }
+    if (!isAdmin) query = query.eq("user_id", user.id);
 
     const { data: orders, error } = await query;
 
@@ -1241,7 +1217,6 @@
       return;
     }
 
-    // Fetch payment records for the displayed orders.
     const orderIds = orders.map(order => order.id);
 
     const { data: payments, error: paymentReadError } = await sb
@@ -1265,31 +1240,19 @@
 
         return `
           <div class="yfc-order-card">
-
             <h3>${esc(order.bot_name)}</h3>
 
-            <p>
-              <b>Order ID:</b>
-              ${esc(order.id)}
-            </p>
+            <p><b>Order ID:</b> ${esc(order.id)}</p>
 
-            <p>
-              <b>Order date:</b>
+            <p><b>Order date:</b>
               ${new Date(order.created_at).toLocaleString()}
             </p>
 
-            <p>
-              <b>Status:</b>
-              ${esc(order.status)}
-            </p>
+            <p><b>Status:</b> ${esc(order.status)}</p>
 
-            <p>
-              <b>Amount:</b>
-              ${money(order.amount, order.currency)}
-            </p>
+            <p><b>Amount:</b> ${money(order.amount, order.currency)}</p>
 
             <h4>Customer and order details</h4>
-
             <pre>${esc(order.details || "No details provided")}</pre>
 
             <h4>Payment submissions</h4>
@@ -1299,26 +1262,18 @@
                 ? orderPayments.map(payment => `
                     <div class="yfc-admin-payment">
                       <p><b>Payment method:</b> ${esc(payment.method)}</p>
-
                       <p><b>Transaction details:</b></p>
-
                       <pre>${esc(payment.reference || "No reference provided")}</pre>
-
-                      <p>
-                        <b>Proof file:</b>
+                      <p><b>Proof file:</b>
                         ${payment.proof_path ? "Uploaded" : "Not uploaded"}
                       </p>
 
                       ${
                         isAdmin && payment.proof_path
-                          ? `
-                            <button
-                              class="mini-btn"
-                              data-proof="${esc(payment.proof_path)}"
-                            >
-                              View payment proof
-                            </button>
-                          `
+                          ? `<button class="mini-btn"
+                               data-proof="${esc(payment.proof_path)}">
+                               View payment proof
+                             </button>`
                           : ""
                       }
                     </div>
@@ -1327,27 +1282,19 @@
             }
 
             ${
-              !isAdmin && !["approved", "rejected"].includes(order.status)
+              !isAdmin &&
+              !["approved", "rejected", "payment_submitted"].includes(order.status)
                 ? `
                   <h4>Submit payment details</h4>
 
                   <form data-payment-form="${esc(order.id)}">
-
                     <label>Amount sent (USDT)</label>
-                    <input
-                      name="amount"
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      required
-                    >
+                    <input name="amount" type="number"
+                      min="0.01" step="0.01" required>
 
                     <label>Transaction hash / TXID</label>
-                    <input
-                      name="txid"
-                      placeholder="Enter your transaction hash"
-                      required
-                    >
+                    <input name="txid"
+                      placeholder="Enter your transaction hash" required>
 
                     <label>Sending platform</label>
                     <select name="platform">
@@ -1358,19 +1305,12 @@
                     </select>
 
                     <label>Sender wallet / From address</label>
-                    <input
-                      name="sender"
-                      placeholder="Public sending wallet address"
-                      required
-                    >
+                    <input name="sender"
+                      placeholder="Public sending wallet address" required>
 
                     <label>Payment screenshot / receipt</label>
-                    <input
-                      name="proof"
-                      type="file"
-                      accept="image/*,.pdf"
-                      required
-                    >
+                    <input name="proof" type="file"
+                      accept="image/*,.pdf" required>
 
                     <p class="admin-note">
                       Never share your Binance password, OTP,
@@ -1380,7 +1320,6 @@
                     <button class="btn btn-primary">
                       Submit payment proof
                     </button>
-
                   </form>
                 `
                 : ""
@@ -1390,30 +1329,24 @@
               isAdmin
                 ? `
                   <div class="bot-detail-section">
-                    <button
-                      class="mini-btn"
-                      data-approve="${esc(order.id)}"
-                    >
+                    <button class="mini-btn"
+                      data-approve="${esc(order.id)}">
                       Approve order
                     </button>
 
-                    <button
-                      class="mini-btn"
-                      data-reject="${esc(order.id)}"
-                    >
+                    <button class="mini-btn"
+                      data-reject="${esc(order.id)}">
                       Reject order
                     </button>
                   </div>
                 `
                 : ""
             }
-
           </div>
         `;
       }).join("")}
     `;
 
-    // Customer payment forms
     $$("[data-payment-form]").forEach(form => {
       form.onsubmit = async event => {
         event.preventDefault();
@@ -1431,7 +1364,6 @@
       };
     });
 
-    // Admin order actions
     if (isAdmin) {
       $$("[data-approve]").forEach(button => {
         button.onclick = () =>
@@ -1460,9 +1392,9 @@
     }
   }
 
-  // ==================================================
+  // ==========================================
   // SUPPORT TICKETS
-  // ==================================================
+  // ==========================================
 
   async function renderTickets() {
     const user = await currentUser();
@@ -1478,9 +1410,7 @@
       .select("*")
       .order("created_at", { ascending: false });
 
-    if (!isAdmin) {
-      query = query.eq("user_id", user.id);
-    }
+    if (!isAdmin) query = query.eq("user_id", user.id);
 
     const { data, error } = await query;
 
@@ -1496,19 +1426,14 @@
         !isAdmin && settings?.tickets_enabled !== false
           ? `
             <h3>Open a support ticket</h3>
-
             <form id="ticketForm">
-
               <label>Subject</label>
               <input id="ticketSubject" required maxlength="120">
 
               <label>Message</label>
               <textarea id="ticketMessage" rows="4" required></textarea>
 
-              <button class="btn btn-primary">
-                Create ticket
-              </button>
-
+              <button class="btn btn-primary">Create ticket</button>
             </form>
           `
           : ""
@@ -1520,33 +1445,21 @@
         tickets.length
           ? tickets.map(ticket => `
               <div class="yfc-order-card">
-
                 <b>${esc(ticket.subject)}</b>
-
                 <p>${esc(ticket.message)}</p>
-
-                <p>
-                  <b>Status:</b>
-                  ${esc(ticket.status)}
-                </p>
-
+                <p><b>Status:</b> ${esc(ticket.status)}</p>
                 <p class="admin-note">
                   ${new Date(ticket.created_at).toLocaleString()}
                 </p>
 
                 ${
                   isAdmin
-                    ? `
-                      <button
-                        class="mini-btn"
-                        data-ticket="${esc(ticket.id)}"
-                      >
-                        Close ticket
-                      </button>
-                    `
+                    ? `<button class="mini-btn"
+                         data-ticket="${esc(ticket.id)}">
+                         Close ticket
+                       </button>`
                     : ""
                 }
-
               </div>
             `).join("")
           : '<p class="empty">No support tickets yet.</p>'
@@ -1576,7 +1489,6 @@
         }
 
         toast("Support ticket created.");
-
         await renderTickets();
       };
     }
@@ -1595,60 +1507,59 @@
           }
 
           toast("Ticket closed.");
-
           await renderTickets();
         };
       });
     }
   }
 
-  // ==================================================
-  // ADMIN SETTINGS
-  // ==================================================
+  // ==========================================
+  // ADMIN SITE SETTINGS
+  // ==========================================
 
-  async function renderSettings() {
-    const { data: settings, error } = await sb
+  async function getWebsiteSettings() {
+    const { data, error } = await sb
       .from("yfc_settings")
       .select("*")
       .eq("id", 1)
       .maybeSingle();
 
-    if (error) {
+    if (error) throw error;
+
+    if (!data) {
+      throw new Error("YFC settings row was not found.");
+    }
+
+    return data;
+  }
+
+  async function renderSettings() {
+    let value;
+
+    try {
+      value = await getWebsiteSettings();
+    } catch (error) {
       $("panelBody").textContent = error.message;
       return;
     }
 
-    const value = settings || {};
     const bots = value.bots || {};
 
     $("panelBody").innerHTML = `
       <h3>Website settings</h3>
 
       <form id="settingsForm">
-
         <label>WhatsApp URL</label>
-        <input
-          id="setWa"
-          value="${esc(value.whatsapp_url || "")}"
-        >
+        <input id="setWa" value="${esc(value.whatsapp_url || "")}">
 
         <label>Discord URL</label>
-        <input
-          id="setDiscord"
-          value="${esc(value.discord_url || "")}"
-        >
+        <input id="setDiscord" value="${esc(value.discord_url || "")}">
 
         <label>Instagram URL</label>
-        <input
-          id="setInstagram"
-          value="${esc(value.instagram_url || "")}"
-        >
+        <input id="setInstagram" value="${esc(value.instagram_url || "")}">
 
         <label>Support email</label>
-        <input
-          id="setEmail"
-          value="${esc(value.support_email || "")}"
-        >
+        <input id="setEmail" value="${esc(value.support_email || "")}">
 
         <label>Bank payment instructions</label>
         <textarea id="setBank" rows="3">${esc(value.bank_instructions || "")}</textarea>
@@ -1660,22 +1571,16 @@
           <h3>Order controls</h3>
 
           <label>
-            <input
-              type="checkbox"
-              id="setSales"
+            <input type="checkbox" id="setSales"
               ${value.sales_enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto"
-            >
+              style="display:inline;width:auto">
             Accept new orders
           </label>
 
           <label>
-            <input
-              type="checkbox"
-              id="setTickets"
+            <input type="checkbox" id="setTickets"
               ${value.tickets_enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto"
-            >
+              style="display:inline;width:auto">
             Enable support tickets
           </label>
         </div>
@@ -1684,38 +1589,40 @@
           <h3>Bot availability</h3>
 
           <label>
-            <input
-              type="checkbox"
-              id="setMufu"
+            <input type="checkbox" id="setMufu"
               ${bots["MUFU BOT"]?.enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto"
-            >
+              style="display:inline;width:auto">
             MUFU BOT available
           </label>
 
           <label>
-            <input
-              type="checkbox"
-              id="setGrid"
+            <input type="checkbox" id="setGrid"
               ${bots["YFC GRID BOT"]?.enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto"
-            >
+              style="display:inline;width:auto">
             YFC GRID BOT available
           </label>
         </div>
 
-        <button class="btn btn-primary">
-          Save settings
-        </button>
-
+        <button class="btn btn-primary">Save settings</button>
       </form>
     `;
 
     $("settingsForm").onsubmit = async event => {
       event.preventDefault();
 
+      const updatedBots = {
+        ...bots,
+        "MUFU BOT": {
+          ...(bots["MUFU BOT"] || {}),
+          enabled: $("setMufu").checked
+        },
+        "YFC GRID BOT": {
+          ...(bots["YFC GRID BOT"] || {}),
+          enabled: $("setGrid").checked
+        }
+      };
+
       const payload = {
-        id: 1,
         whatsapp_url: $("setWa").value.trim(),
         discord_url: $("setDiscord").value.trim(),
         instagram_url: $("setInstagram").value.trim(),
@@ -1724,24 +1631,13 @@
         crypto_instructions: $("setCrypto").value,
         sales_enabled: $("setSales").checked,
         tickets_enabled: $("setTickets").checked,
-
-        // Preserve other existing bot configuration values.
-        bots: {
-          ...bots,
-          "MUFU BOT": {
-            ...(bots["MUFU BOT"] || {}),
-            enabled: $("setMufu").checked
-          },
-          "YFC GRID BOT": {
-            ...(bots["YFC GRID BOT"] || {}),
-            enabled: $("setGrid").checked
-          }
-        }
+        bots: updatedBots
       };
 
       const { error } = await sb
         .from("yfc_settings")
-        .upsert(payload);
+        .update(payload)
+        .eq("id", 1);
 
       if (error) {
         toast(error.message);
@@ -1749,14 +1645,226 @@
       }
 
       toast("Website settings saved.");
-
       await loadPublicSettings();
     };
   }
 
-  // ==================================================
+  // ==========================================
+  // NEW: ADMIN BOT MANAGER
+  // ==========================================
+
+  function linesToArray(text) {
+    return text
+      .split("\n")
+      .map(item => item.trim())
+      .filter(Boolean);
+  }
+
+  function videosToText(videos) {
+    return (videos || [])
+      .map(video => `${video.title || "Tutorial"} | ${video.url || ""}`)
+      .join("\n");
+  }
+
+  function parseVideos(text) {
+    return linesToArray(text).map(line => {
+      const separator = line.indexOf("|");
+
+      if (separator === -1) {
+        return {
+          title: "Bot tutorial",
+          url: line.trim()
+        };
+      }
+
+      return {
+        title: line.slice(0, separator).trim() || "Bot tutorial",
+        url: line.slice(separator + 1).trim()
+      };
+    }).filter(video => {
+      return video.url && /^https?:\/\//i.test(video.url);
+    });
+  }
+
+  async function renderBotManager() {
+    let settings;
+
+    try {
+      settings = await getWebsiteSettings();
+    } catch (error) {
+      $("panelBody").textContent = error.message;
+      return;
+    }
+
+    applySavedBotSettings(settings);
+
+    const bots = settings.bots || {};
+
+    $("panelBody").innerHTML = `
+      <h3>YFC Bot Manager</h3>
+
+      <p class="admin-note">
+        Edit your bot pages here. Your changes will be saved
+        to Supabase and displayed on your public website.
+      </p>
+
+      <div class="yfc-bot-editor">
+        <h3>MUFU BOT</h3>
+
+        <form id="mufuEditor">
+          ${botEditorFields("MUFU BOT", bots["MUFU BOT"] || {})}
+          <button class="btn btn-primary" type="submit">
+            Save MUFU BOT
+          </button>
+        </form>
+      </div>
+
+      <div class="yfc-bot-editor">
+        <h3>YFC GRID BOT</h3>
+
+        <form id="gridEditor">
+          ${botEditorFields("YFC GRID BOT", bots["YFC GRID BOT"] || {})}
+          <button class="btn btn-primary" type="submit">
+            Save YFC GRID BOT
+          </button>
+        </form>
+      </div>
+
+      <div class="notice">
+        Video format: one video per line.
+        Write the video title, then a vertical bar, then the YouTube URL.
+        Example: MT5 Setup Tutorial | https://www.youtube.com/watch?v=VIDEO_ID
+      </div>
+    `;
+
+    $("mufuEditor").onsubmit = event => {
+      event.preventDefault();
+      saveBotDetails("MUFU BOT", "mufuEditor");
+    };
+
+    $("gridEditor").onsubmit = event => {
+      event.preventDefault();
+      saveBotDetails("YFC GRID BOT", "gridEditor");
+    };
+  }
+
+  function botEditorFields(name, saved) {
+    const details = {
+      ...BOT_DEFAULTS[name],
+      ...saved
+    };
+
+    const prefix = name === "MUFU BOT" ? "mufu" : "grid";
+
+    return `
+      <label>Bot price</label>
+      <input name="price"
+        value="${esc(details.price || "")}"
+        placeholder="Example: $50 or Contact us">
+
+      <label>Short / full description</label>
+      <textarea name="description" rows="5"
+        required>${esc(details.description || "")}</textarea>
+
+      <label>Features (one feature per line)</label>
+      <textarea name="features" rows="5"
+        placeholder="Automated trading&#10;MT5 integration">${esc((details.features || []).join("\n"))}</textarea>
+
+      <label>Supported platforms (one per line)</label>
+      <textarea name="platforms" rows="4">${esc((details.platforms || []).join("\n"))}</textarea>
+
+      <label>YouTube videos and tutorial links</label>
+      <textarea name="videos" rows="5"
+        placeholder="MT5 Setup Tutorial | https://www.youtube.com/watch?v=VIDEO_ID">${esc(videosToText(details.videos))}</textarea>
+
+      <p class="yfc-bot-help">
+        Add one video per line. Use: Video title | YouTube URL
+      </p>
+
+      <label>Risk disclaimer</label>
+      <textarea name="risk" rows="4">${esc(details.risk || "")}</textarea>
+    `;
+  }
+
+  async function saveBotDetails(botName, formId) {
+    const form = $(formId);
+
+    if (!form) return;
+
+    const formData = new FormData(form);
+
+    const description = String(formData.get("description") || "").trim();
+    const price = String(formData.get("price") || "").trim();
+    const features = linesToArray(String(formData.get("features") || ""));
+    const platforms = linesToArray(String(formData.get("platforms") || ""));
+    const videosText = String(formData.get("videos") || "");
+    const risk = String(formData.get("risk") || "").trim();
+
+    if (!description) {
+      toast("Please enter a bot description.");
+      return;
+    }
+
+    const videos = parseVideos(videosText);
+    const invalidVideoLines = linesToArray(videosText).filter(line => {
+      const separator = line.indexOf("|");
+      const url = separator === -1
+        ? line
+        : line.slice(separator + 1).trim();
+
+      return !/^https?:\/\//i.test(url);
+    });
+
+    if (invalidVideoLines.length) {
+      toast("One or more video links are invalid. Check the video URL format.");
+      return;
+    }
+
+    let settings;
+
+    try {
+      settings = await getWebsiteSettings();
+    } catch (error) {
+      toast(error.message);
+      return;
+    }
+
+    const currentBots = settings.bots || {};
+
+    const updatedBots = {
+      ...currentBots,
+      [botName]: {
+        ...(currentBots[botName] || {}),
+        enabled: currentBots[botName]?.enabled !== false,
+        price,
+        description,
+        features,
+        platforms,
+        videos,
+        risk
+      }
+    };
+
+    const { error } = await sb
+      .from("yfc_settings")
+      .update({ bots: updatedBots })
+      .eq("id", 1);
+
+    if (error) {
+      toast("Could not save bot details: " + error.message);
+      return;
+    }
+
+    savedBotSettings = updatedBots;
+
+    await loadPublicSettings();
+
+    toast(botName + " details saved successfully.");
+  }
+
+  // ==========================================
   // PUBLIC WEBSITE SETTINGS
-  // ==================================================
+  // ==========================================
 
   async function loadPublicSettings() {
     if (!sb) return;
@@ -1783,12 +1891,11 @@
     });
 
     if (settings.support_email && $("emailLink")) {
-      $("emailLink").href =
-        "mailto:" + settings.support_email;
-
-      $("emailLink").textContent =
-        settings.support_email;
+      $("emailLink").href = "mailto:" + settings.support_email;
+      $("emailLink").textContent = settings.support_email;
     }
+
+    applySavedBotSettings(settings);
 
     const bots = settings.bots || {};
 
@@ -1815,9 +1922,9 @@
     }
   }
 
-  // ==================================================
+  // ==========================================
   // REVEAL ANIMATION
-  // ==================================================
+  // ==========================================
 
   const revealTargets = document.querySelectorAll(
     ".section, .feature-inner, .contact-card, .bot-card"
@@ -1839,19 +1946,14 @@
       threshold: 0.12
     });
 
-    revealTargets.forEach(element => {
-      observer.observe(element);
-    });
-
+    revealTargets.forEach(element => observer.observe(element));
   } else {
-    revealTargets.forEach(element => {
-      element.classList.add("in-view");
-    });
+    revealTargets.forEach(element => element.classList.add("in-view"));
   }
 
-  // ==================================================
+  // ==========================================
   // START WEBSITE
-  // ==================================================
+  // ==========================================
 
   if ($("year")) {
     $("year").textContent = new Date().getFullYear();
