@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: yfc-youth-forex-community.mustafa-ghauri62.workers.dev/sitemap.xml
+Sitemap: yfc-youth-forex-community.mustafa-ghauri62.workers.dev/site.xml
