@@ -1620,143 +1620,7 @@
   }
 
   // ==========================================
-  // ADMIN SITE SETTINGS
-  // ==========================================
-
-  async function getWebsiteSettings() {
-    const { data, error } = await sb
-      .from("yfc_settings")
-      .select("*")
-      .eq("id", 1)
-      .maybeSingle();
-
-    if (error) throw error;
-
-    if (!data) {
-      throw new Error("YFC settings row was not found.");
-    }
-
-    return data;
-  }
-
-  async function renderSettings() {
-    let value;
-
-    try {
-      value = await getWebsiteSettings();
-    } catch (error) {
-      $("panelBody").textContent = error.message;
-      return;
-    }
-
-    const bots = value.bots || {};
-
-    $("panelBody").innerHTML = `
-      <h3>Website settings</h3>
-
-      <form id="settingsForm">
-        <label>WhatsApp URL</label>
-        <input id="setWa" value="${esc(value.whatsapp_url || "")}">
-
-        <label>Discord URL</label>
-        <input id="setDiscord" value="${esc(value.discord_url || "")}">
-
-        <label>Instagram URL</label>
-        <input id="setInstagram" value="${esc(value.instagram_url || "")}">
-
-        <label>Support email</label>
-        <input id="setEmail" value="${esc(value.support_email || "")}">
-
-        <label>Bank payment instructions</label>
-        <textarea id="setBank" rows="3">${esc(value.bank_instructions || "")}</textarea>
-
-        <label>Crypto payment instructions</label>
-        <textarea id="setCrypto" rows="3">${esc(value.crypto_instructions || "")}</textarea>
-
-        <div class="bot-detail-section">
-          <h3>Order controls</h3>
-
-          <label>
-            <input type="checkbox" id="setSales"
-              ${value.sales_enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto">
-            Accept new orders
-          </label>
-
-          <label>
-            <input type="checkbox" id="setTickets"
-              ${value.tickets_enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto">
-            Enable support tickets
-          </label>
-        </div>
-
-        <div class="bot-detail-section">
-          <h3>Bot availability</h3>
-
-          <label>
-            <input type="checkbox" id="setMufu"
-              ${bots["MUFU BOT"]?.enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto">
-            MUFU BOT available
-          </label>
-
-          <label>
-            <input type="checkbox" id="setGrid"
-              ${bots["YFC GRID BOT"]?.enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto">
-            YFC GRID BOT available
-          </label>
-        </div>
-
-        <button class="btn btn-primary">Save settings</button>
-      </form>
-    `;
-
-    $("settingsForm").onsubmit = async event => {
-      event.preventDefault();
-
-      const updatedBots = {
-        ...bots,
-        "MUFU BOT": {
-          ...(bots["MUFU BOT"] || {}),
-          enabled: $("setMufu").checked
-        },
-        "YFC GRID BOT": {
-          ...(bots["YFC GRID BOT"] || {}),
-          enabled: $("setGrid").checked
-        }
-      };
-
-      const payload = {
-        whatsapp_url: $("setWa").value.trim(),
-        discord_url: $("setDiscord").value.trim(),
-        instagram_url: $("setInstagram").value.trim(),
-        support_email: $("setEmail").value.trim(),
-        bank_instructions: $("setBank").value,
-        crypto_instructions: $("setCrypto").value,
-        sales_enabled: $("setSales").checked,
-        tickets_enabled: $("setTickets").checked,
-        bots: updatedBots
-      };
-
-      const { error } = await sb
-        .from("yfc_settings")
-        .update(payload)
-        .eq("id", 1);
-
-      if (error) {
-        toast(error.message);
-        return;
-      }
-
-      toast("Website settings saved.");
-      await loadPublicSettings();
-    };
-  }
-
-  // ==========================================
-  // NEW: ADMIN BOT MANAGER
+  // ADMIN BOT MANAGER
   // ==========================================
 
   function linesToArray(text) {
@@ -1776,20 +1640,65 @@
     return linesToArray(text).map(line => {
       const separator = line.indexOf("|");
 
-      if (separator === -1) {
-        return {
-          title: "Bot tutorial",
-          url: line.trim()
-        };
-      }
+      return separator === -1
+        ? { title: "Bot tutorial", url: line.trim() }
+        : {
+            title: line.slice(0, separator).trim() || "Bot tutorial",
+            url: line.slice(separator + 1).trim()
+          };
+    }).filter(video => video.url && /^https?:\/\//i.test(video.url));
+  }
 
-      return {
-        title: line.slice(0, separator).trim() || "Bot tutorial",
-        url: line.slice(separator + 1).trim()
-      };
-    }).filter(video => {
-      return video.url && /^https?:\/\//i.test(video.url);
-    });
+  function botEditorFields(name, saved, index) {
+    const details = {
+      ...getBotDetails(name),
+      ...saved
+    };
+
+    return `
+      <input type="hidden" name="originalName" value="${esc(name)}">
+
+      <label>Bot name</label>
+      <input name="botName" value="${esc(name)}"
+        maxlength="80" required>
+
+      <label>Bot price</label>
+      <input name="price" value="${esc(details.price || "")}"
+        placeholder="Example: $50 or Contact us">
+
+      <label>Bot display image</label>
+      ${
+        details.image
+          ? `<img src="${esc(details.image)}" alt="${esc(name)}"
+               style="width:100%;max-width:260px;height:150px;object-fit:cover;border-radius:12px;margin:10px 0;">`
+          : '<p class="admin-note">No image uploaded yet.</p>'
+      }
+      <input type="file" name="botImage" accept="image/*">
+      <p class="yfc-bot-help">Choose a new image to replace the current one. Maximum 5 MB.</p>
+
+      <label>Short / full description</label>
+      <textarea name="description" rows="4" required>${esc(details.description || "")}</textarea>
+
+      <label>Features (one per line)</label>
+      <textarea name="features" rows="4">${esc((details.features || []).join("\n"))}</textarea>
+
+      <label>Supported platforms (one per line)</label>
+      <textarea name="platforms" rows="3">${esc((details.platforms || []).join("\n"))}</textarea>
+
+      <label>YouTube videos and tutorial links</label>
+      <textarea name="videos" rows="4">${esc(videosToText(details.videos))}</textarea>
+      <p class="yfc-bot-help">Format: Video title | https://www.youtube.com/watch?v=VIDEO_ID</p>
+
+      <label>Risk disclaimer</label>
+      <textarea name="risk" rows="3">${esc(details.risk || "")}</textarea>
+
+      <label>
+        <input type="checkbox" name="enabled"
+          ${details.enabled !== false ? "checked" : ""}
+          style="display:inline;width:auto">
+        Make this bot available to customers
+      </label>
+    `;
   }
 
   async function renderBotManager() {
@@ -1805,124 +1714,139 @@
     applySavedBotSettings(settings);
 
     const bots = settings.bots || {};
+    const names = getBotNames();
 
     $("panelBody").innerHTML = `
-      <h3>YFC Bot Manager</h3>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <h3>YFC Bot Manager</h3>
+          <p class="admin-note">Manage bot images, prices, descriptions and availability.</p>
+        </div>
+        <button class="btn btn-primary" type="button" id="showAddBot">
+          + Add New Bot
+        </button>
+      </div>
 
-      <p class="admin-note">
-        Edit your bot pages here. Your changes will be saved
-        to Supabase and displayed on your public website.
-      </p>
-
-      <div class="yfc-bot-editor">
-        <h3>MUFU BOT</h3>
-
-        <form id="mufuEditor">
-          ${botEditorFields("MUFU BOT", bots["MUFU BOT"] || {})}
-          <button class="btn btn-primary" type="submit">
-            Save MUFU BOT
-          </button>
+      <div class="yfc-bot-editor" id="addBotArea" style="display:none">
+        <h3>Add a new bot</h3>
+        <form id="newBotForm">
+          ${botEditorFields("", {
+            description: "",
+            price: "",
+            image: "",
+            enabled: true,
+            features: [],
+            platforms: ["MetaTrader 5 (MT5)"],
+            videos: [],
+            risk: "Trading involves substantial risk. Always test on a demo account first."
+          }, "new")}
+          <button class="btn btn-primary" type="submit">Create Bot</button>
+          <button class="mini-btn" type="button" id="cancelAddBot">Cancel</button>
         </form>
       </div>
 
-      <div class="yfc-bot-editor">
-        <h3>YFC GRID BOT</h3>
+      <div id="botEditors">
+        ${
+          names.length
+            ? names.map((name, index) => `
+                <div class="yfc-bot-editor">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                    <h3>${esc(name)}</h3>
+                    <button class="mini-btn" type="button"
+                      data-delete-bot="${esc(name)}">
+                      Delete Bot
+                    </button>
+                  </div>
 
-        <form id="gridEditor">
-          ${botEditorFields("YFC GRID BOT", bots["YFC GRID BOT"] || {})}
-          <button class="btn btn-primary" type="submit">
-            Save YFC GRID BOT
-          </button>
-        </form>
+                  <form data-bot-editor="${index}">
+                    ${botEditorFields(name, bots[name] || {}, index)}
+                    <button class="btn btn-primary" type="submit">
+                      Save ${esc(name)} Changes
+                    </button>
+                  </form>
+                </div>
+              `).join("")
+            : '<p class="empty">No bots have been added yet.</p>'
+        }
       </div>
 
       <div class="notice">
-        Video format: one video per line.
-        Write the video title, then a vertical bar, then the YouTube URL.
-        Example: MT5 Setup Tutorial | https://www.youtube.com/watch?v=VIDEO_ID
+        Your changes are saved to Supabase. Uploaded images are stored in the
+        yfc-bot-media bucket.
       </div>
     `;
 
-    $("mufuEditor").onsubmit = event => {
-      event.preventDefault();
-      saveBotDetails("MUFU BOT", "mufuEditor");
+    $("showAddBot").onclick = () => {
+      $("addBotArea").style.display = "block";
+      $("addBotArea").scrollIntoView({ behavior: "smooth", block: "start" });
     };
 
-    $("gridEditor").onsubmit = event => {
-      event.preventDefault();
-      saveBotDetails("YFC GRID BOT", "gridEditor");
+    $("cancelAddBot").onclick = () => {
+      $("addBotArea").style.display = "none";
     };
+
+    $("newBotForm").onsubmit = async event => {
+      event.preventDefault();
+      await saveBotDetails(event.currentTarget, true);
+    };
+
+    $$("[data-bot-editor]").forEach(form => {
+      form.onsubmit = async event => {
+        event.preventDefault();
+        await saveBotDetails(event.currentTarget, false);
+      };
+    });
+
+    $$("[data-delete-bot]").forEach(button => {
+      button.onclick = () => deleteBot(button.dataset.deleteBot);
+    });
   }
 
-  function botEditorFields(name, saved) {
-    const details = {
-      ...BOT_DEFAULTS[name],
-      ...saved
-    };
-
-    const prefix = name === "MUFU BOT" ? "mufu" : "grid";
-
-    return `
-      <label>Bot price</label>
-      <input name="price"
-        value="${esc(details.price || "")}"
-        placeholder="Example: $50 or Contact us">
-
-      <label>Short / full description</label>
-      <textarea name="description" rows="5"
-        required>${esc(details.description || "")}</textarea>
-
-      <label>Features (one feature per line)</label>
-      <textarea name="features" rows="5"
-        placeholder="Automated trading&#10;MT5 integration">${esc((details.features || []).join("\n"))}</textarea>
-
-      <label>Supported platforms (one per line)</label>
-      <textarea name="platforms" rows="4">${esc((details.platforms || []).join("\n"))}</textarea>
-
-      <label>YouTube videos and tutorial links</label>
-      <textarea name="videos" rows="5"
-        placeholder="MT5 Setup Tutorial | https://www.youtube.com/watch?v=VIDEO_ID">${esc(videosToText(details.videos))}</textarea>
-
-      <p class="yfc-bot-help">
-        Add one video per line. Use: Video title | YouTube URL
-      </p>
-
-      <label>Risk disclaimer</label>
-      <textarea name="risk" rows="4">${esc(details.risk || "")}</textarea>
-    `;
-  }
-
-  async function saveBotDetails(botName, formId) {
-    const form = $(formId);
-
-    if (!form) return;
-
+  async function saveBotDetails(form, isNew) {
     const formData = new FormData(form);
 
+    const originalName = String(formData.get("originalName") || "").trim();
+    const botName = String(formData.get("botName") || "").trim();
     const description = String(formData.get("description") || "").trim();
     const price = String(formData.get("price") || "").trim();
     const features = linesToArray(String(formData.get("features") || ""));
     const platforms = linesToArray(String(formData.get("platforms") || ""));
     const videosText = String(formData.get("videos") || "");
     const risk = String(formData.get("risk") || "").trim();
+    const enabled = formData.get("enabled") === "on";
+    const file = formData.get("botImage");
 
-    if (!description) {
-      toast("Please enter a bot description.");
+    if (!botName || !description) {
+      toast("Please enter a bot name and description.");
       return;
+    }
+
+    if (botName.length > 80) {
+      toast("Bot name must be 80 characters or fewer.");
+      return;
+    }
+
+    if (file && file.size > 0) {
+      if (!file.type.startsWith("image/")) {
+        toast("Please select a valid image file.");
+        return;
+      }
+
+      if (file.size > 5 * 1024 * 1024) {
+        toast("Bot image must be smaller than 5 MB.");
+        return;
+      }
     }
 
     const videos = parseVideos(videosText);
     const invalidVideoLines = linesToArray(videosText).filter(line => {
       const separator = line.indexOf("|");
-      const url = separator === -1
-        ? line
-        : line.slice(separator + 1).trim();
-
+      const url = separator === -1 ? line : line.slice(separator + 1).trim();
       return !/^https?:\/\//i.test(url);
     });
 
     if (invalidVideoLines.length) {
-      toast("One or more video links are invalid. Check the video URL format.");
+      toast("Please check your video links. Use the title | URL format.");
       return;
     }
 
@@ -1935,20 +1859,83 @@
       return;
     }
 
-    const currentBots = settings.bots || {};
+    const currentBots = { ...(settings.bots || {}) };
 
-    const updatedBots = {
-      ...currentBots,
-      [botName]: {
-        ...(currentBots[botName] || {}),
-        enabled: currentBots[botName]?.enabled !== false,
-        price,
-        description,
-        features,
-        platforms,
-        videos,
-        risk
+    if (
+      botName !== originalName &&
+      currentBots[botName] &&
+      currentBots[botName].deleted !== true
+    ) {
+      toast("A bot with this name already exists.");
+      return;
+    }
+
+    if (
+      botName !== originalName &&
+      Object.prototype.hasOwnProperty.call(BOT_DEFAULTS, botName)
+    ) {
+      toast("That name is reserved for a default YFC bot.");
+      return;
+    }
+
+    let existing = isNew ? {} : getBotDetails(originalName);
+    let image = existing.image || "";
+    let imagePath = existing.image_path || "";
+    let uploadedNewPath = "";
+
+    if (file && file.size > 0) {
+      const safeName = botName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "bot";
+
+      const extension = file.name.split(".").pop().toLowerCase();
+      const path = `${safeName}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+
+      const upload = await sb.storage
+        .from("yfc-bot-media")
+        .upload(path, file, { upsert: false });
+
+      if (upload.error) {
+        toast("Image upload failed: " + upload.error.message);
+        return;
       }
+
+      const publicResult = sb.storage
+        .from("yfc-bot-media")
+        .getPublicUrl(path);
+
+      image = publicResult.data.publicUrl;
+      imagePath = path;
+      uploadedNewPath = path;
+    }
+
+    const updatedBots = { ...currentBots };
+
+    if (!isNew && originalName !== botName) {
+      if (Object.prototype.hasOwnProperty.call(BOT_DEFAULTS, originalName)) {
+        updatedBots[originalName] = {
+          ...(updatedBots[originalName] || {}),
+          deleted: true
+        };
+      } else {
+        delete updatedBots[originalName];
+      }
+    }
+
+    updatedBots[botName] = {
+      ...(isNew ? {} : existing),
+      name: botName,
+      price,
+      description,
+      image,
+      image_path: imagePath,
+      enabled,
+      features,
+      platforms,
+      videos,
+      risk,
+      deleted: false
     };
 
     const { error } = await sb
@@ -1957,15 +1944,83 @@
       .eq("id", 1);
 
     if (error) {
-      toast("Could not save bot details: " + error.message);
+      if (uploadedNewPath) {
+        await sb.storage.from("yfc-bot-media").remove([uploadedNewPath]);
+      }
+
+      toast("Could not save bot: " + error.message);
       return;
+    }
+
+    if (
+      existing.image_path &&
+      existing.image_path !== imagePath
+    ) {
+      await sb.storage
+        .from("yfc-bot-media")
+        .remove([existing.image_path]);
     }
 
     savedBotSettings = updatedBots;
 
     await loadPublicSettings();
+    toast(isNew ? "New bot created successfully." : "Bot updated successfully.");
+    await renderBotManager();
+  }
 
-    toast(botName + " details saved successfully.");
+  async function deleteBot(botName) {
+    if (!isAdmin) {
+      toast("Admin access required.");
+      return;
+    }
+
+    if (!window.confirm(`Are you sure you want to delete ${botName}?`)) {
+      return;
+    }
+
+    let settings;
+
+    try {
+      settings = await getWebsiteSettings();
+    } catch (error) {
+      toast(error.message);
+      return;
+    }
+
+    const updatedBots = { ...(settings.bots || {}) };
+    const oldBot = getBotDetails(botName);
+
+    if (Object.prototype.hasOwnProperty.call(BOT_DEFAULTS, botName)) {
+      updatedBots[botName] = {
+        ...(updatedBots[botName] || {}),
+        deleted: true,
+        enabled: false
+      };
+    } else {
+      delete updatedBots[botName];
+    }
+
+    const { error } = await sb
+      .from("yfc_settings")
+      .update({ bots: updatedBots })
+      .eq("id", 1);
+
+    if (error) {
+      toast("Could not delete bot: " + error.message);
+      return;
+    }
+
+    if (oldBot.image_path) {
+      await sb.storage
+        .from("yfc-bot-media")
+        .remove([oldBot.image_path]);
+    }
+
+    savedBotSettings = updatedBots;
+    await loadPublicSettings();
+
+    toast(botName + " deleted.");
+    await renderBotManager();
   }
 
   // ==========================================
