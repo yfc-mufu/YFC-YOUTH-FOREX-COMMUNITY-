@@ -16,6 +16,65 @@
   <link rel="icon" type="image/webp" href="assets/yfc-brand-art.webp">
   <link rel="stylesheet" href="styles.css">
 
+  <!-- Secure funds card styles -->
+  <style>
+    .hero {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      align-items: center;
+      gap: 48px;
+    }
+
+    .secure-card {
+      position: relative;
+      padding: 32px;
+      border: 1px solid rgba(34, 255, 26, 0.35);
+      border-radius: 20px;
+      background: linear-gradient(160deg, rgba(34, 255, 26, 0.08), rgba(0, 0, 0, 0.55));
+      box-shadow: 0 0 40px rgba(34, 255, 26, 0.08);
+      backdrop-filter: blur(6px);
+    }
+
+    .secure-icon {
+      width: 52px;
+      height: 52px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+      font-size: 24px;
+      border-radius: 14px;
+      background: rgba(34, 255, 26, 0.12);
+      border: 1px solid rgba(34, 255, 26, 0.4);
+    }
+
+    .secure-card h3 {
+      margin: 0 0 14px;
+      font-family: "Space Grotesk", sans-serif;
+      font-size: 20px;
+      letter-spacing: 0.04em;
+      color: #22ff1a;
+    }
+
+    .secure-card p {
+      margin: 0 0 12px;
+      font-size: 15px;
+      line-height: 1.65;
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    .secure-thanks {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      font-weight: 600;
+      color: #fff;
+    }
+
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 
@@ -133,6 +192,29 @@
       </div>
 
     </div>
+
+    <!-- SECURE FUNDS CARD -->
+
+    <aside class="secure-card" aria-label="Funds security">
+
+      <div class="secure-icon">🔒</div>
+
+      <h3>YOUR FUNDS ARE SAFE &amp; SECURE</h3>
+
+      <p>
+        Stay calm and shop with confidence! Once you place an order with us,
+        your funds are in trusted and responsible hands. We value your trust
+        and prioritize the security of every transaction.
+      </p>
+
+      <p>
+        Your money is safe, your order is our responsibility,
+        and your satisfaction is our priority.
+      </p>
+
+      <div class="secure-thanks">Thank you for trusting YFC! ❤️</div>
+
+    </aside>
 
   </section>
 
@@ -322,7 +404,7 @@
 
         <button
           class="btn btn-primary"
-          id="dashboardOpen"
+          id="dashboardOpenAbout"
           type="button">
           Open client dashboard ↗
         </button>
@@ -746,6 +828,19 @@
 
 <script src="config.js"></script>
 <script src="app.js"></script>
+
+<!-- Links the "Open client dashboard" button to the main dashboard button -->
+<script>
+  (function () {
+    var aboutBtn = document.getElementById("dashboardOpenAbout");
+    var mainBtn = document.getElementById("dashboardOpen");
+    if (aboutBtn && mainBtn) {
+      aboutBtn.addEventListener("click", function () {
+        mainBtn.click();
+      });
+    }
+  })();
+</script>
 
 </body>
 </html>
