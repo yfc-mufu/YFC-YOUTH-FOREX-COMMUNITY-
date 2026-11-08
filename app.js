@@ -28,6 +28,9 @@
       "Once we confirm your payment and verify your address, we will directly provide the bot to your registered Gmail address."
   };
 
+  const BOT_IMAGE_BUCKET = "bot-images";
+  const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
   let mode = "signin";
   let selectedBot = "";
   let activeTab = "overview";
@@ -373,6 +376,41 @@
       margin-top:5px;
     }
 
+    .bot-detail-image,
+    .bot-card-img {
+      width:100%;
+      aspect-ratio:16/9;
+      object-fit:cover;
+      border-radius:12px;
+      margin-bottom:14px;
+    }
+
+    .yfc-image-row {
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:10px;
+      margin:10px 0 4px;
+    }
+
+    .yfc-image-row input[type=file] {
+      width:auto;
+      max-width:100%;
+    }
+
+    .yfc-image-preview {
+      width:120px;
+      height:68px;
+      object-fit:cover;
+      border-radius:8px;
+      border:1px solid rgba(180,255,70,.25);
+    }
+
+    .yfc-bot-editor summary {
+      cursor:pointer;
+      font-size:16px;
+    }
+
     @media(max-width:520px) {
       .auth-name-grid {
         grid-template-columns:1fr;
@@ -713,6 +751,12 @@
 
     $("botDetailsExtra").innerHTML = `
       ${
+        details.image
+          ? `<img class="bot-detail-image" src="${esc(details.image)}" alt="${esc(name)}">`
+          : ""
+      }
+
+      ${
         details.price
           ? `<div class="bot-detail-section"><h3>Price</h3><p>${esc(details.price)}</p></div>`
           : ""
@@ -749,18 +793,22 @@
     `;
   }
 
-  $$("[data-bot]").forEach(button => {
-    button.onclick = () => {
-      selectedBot = button.dataset.bot;
+  function bindBotButtons() {
+    $$("[data-bot]").forEach(button => {
+      button.onclick = () => {
+        selectedBot = button.dataset.bot;
 
-      if ($("botModalTitle")) {
-        $("botModalTitle").textContent = selectedBot;
-      }
+        if ($("botModalTitle")) {
+          $("botModalTitle").textContent = selectedBot;
+        }
 
-      renderBotDetails(selectedBot);
-      open("botModal");
-    };
-  });
+        renderBotDetails(selectedBot);
+        open("botModal");
+      };
+    });
+  }
+
+  bindBotButtons();
 
   if ($("orderBotBtn")) {
     $("orderBotBtn").onclick = async () => {
@@ -990,9 +1038,9 @@
 
     const bots = settings?.bots || {};
 
-    const available = ["MUFU BOT", "YFC GRID BOT"].filter(
-      bot => bots[bot]?.enabled !== false
-    );
+    const available = [
+      ...new Set([...Object.keys(BOT_DEFAULTS), ...Object.keys(bots)])
+    ].filter(bot => bots[bot]?.enabled !== false);
 
     if (!available.length) {
       $("panelBody").textContent = "No bots are currently available.";
@@ -1578,6 +1626,10 @@
 
     const bots = value.bots || {};
 
+    const botNames = [
+      ...new Set([...Object.keys(BOT_DEFAULTS), ...Object.keys(bots)])
+    ];
+
     $("panelBody").innerHTML = `
       <h3>Website settings</h3>
 
@@ -1621,19 +1673,14 @@
         <div class="bot-detail-section">
           <h3>Bot availability</h3>
 
-          <label>
-            <input type="checkbox" id="setMufu"
-              ${bots["MUFU BOT"]?.enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto">
-            MUFU BOT available
-          </label>
-
-          <label>
-            <input type="checkbox" id="setGrid"
-              ${bots["YFC GRID BOT"]?.enabled !== false ? "checked" : ""}
-              style="display:inline;width:auto">
-            YFC GRID BOT available
-          </label>
+          ${botNames.map(n => `
+            <label>
+              <input type="checkbox" data-bot-enabled="${esc(n)}"
+                ${bots[n]?.enabled !== false ? "checked" : ""}
+                style="display:inline;width:auto">
+              ${esc(n)} available
+            </label>
+          `).join("")}
         </div>
 
         <button class="btn btn-primary">Save settings</button>
@@ -1643,17 +1690,12 @@
     $("settingsForm").onsubmit = async event => {
       event.preventDefault();
 
-      const updatedBots = {
-        ...bots,
-        "MUFU BOT": {
-          ...(bots["MUFU BOT"] || {}),
-          enabled: $("setMufu").checked
-        },
-        "YFC GRID BOT": {
-          ...(bots["YFC GRID BOT"] || {}),
-          enabled: $("setGrid").checked
-        }
-      };
+      const updatedBots = { ...bots };
+
+      $$("[data-bot-enabled]").forEach(box => {
+        const n = box.dataset.botEnabled;
+        updatedBots[n] = { ...(bots[n] || {}), enabled: box.checked };
+      });
 
       const payload = {
         whatsapp_url: $("setWa").value.trim(),
@@ -1683,7 +1725,7 @@
   }
 
   // ==========================================
-  // NEW: ADMIN BOT MANAGER
+  // ADMIN BOT MANAGER
   // ==========================================
 
   function linesToArray(text) {
@@ -1719,80 +1761,35 @@
     });
   }
 
-  async function renderBotManager() {
-    let settings;
-
-    try {
-      settings = await getWebsiteSettings();
-    } catch (error) {
-      $("panelBody").textContent = error.message;
-      return;
-    }
-
-    applySavedBotSettings(settings);
-
-    const bots = settings.bots || {};
-
-    $("panelBody").innerHTML = `
-      <h3>YFC Bot Manager</h3>
-
-      <p class="admin-note">
-        Edit your bot pages here. Your changes will be saved
-        to Supabase and displayed on your public website.
-      </p>
-
-      <div class="yfc-bot-editor">
-        <h3>MUFU BOT</h3>
-
-        <form id="mufuEditor">
-          ${botEditorFields("MUFU BOT", bots["MUFU BOT"] || {})}
-          <button class="btn btn-primary" type="submit">
-            Save MUFU BOT
-          </button>
-        </form>
-      </div>
-
-      <div class="yfc-bot-editor">
-        <h3>YFC GRID BOT</h3>
-
-        <form id="gridEditor">
-          ${botEditorFields("YFC GRID BOT", bots["YFC GRID BOT"] || {})}
-          <button class="btn btn-primary" type="submit">
-            Save YFC GRID BOT
-          </button>
-        </form>
-      </div>
-
-      <div class="notice">
-        Video format: one video per line.
-        Write the video title, then a vertical bar, then the YouTube URL.
-        Example: MT5 Setup Tutorial | https://www.youtube.com/watch?v=VIDEO_ID
-      </div>
-    `;
-
-    $("mufuEditor").onsubmit = event => {
-      event.preventDefault();
-      saveBotDetails("MUFU BOT", "mufuEditor");
-    };
-
-    $("gridEditor").onsubmit = event => {
-      event.preventDefault();
-      saveBotDetails("YFC GRID BOT", "gridEditor");
-    };
+  function botSlug(name) {
+    return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "bot";
   }
 
-  function botEditorFields(name, saved) {
-    const details = {
-      ...BOT_DEFAULTS[name],
-      ...saved
-    };
+  async function uploadBotImage(file, botName) {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      throw new Error("Please choose a PNG, JPG, WEBP or GIF image.");
+    }
 
-    const prefix = name === "MUFU BOT" ? "mufu" : "grid";
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error("Image must be smaller than 5 MB.");
+    }
 
+    const ext = file.type.split("/")[1].replace("jpeg", "jpg");
+    const path = `${botSlug(botName)}/${Date.now()}.${ext}`;
+
+    const { error } = await sb.storage
+      .from(BOT_IMAGE_BUCKET)
+      .upload(path, file, { upsert: false, contentType: file.type });
+
+    if (error) throw error;
+
+    return sb.storage.from(BOT_IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
+  }
+
+  function botFormFields(details) {
     return `
       <label>Bot price</label>
-      <input name="price"
-        value="${esc(details.price || "")}"
+      <input name="price" value="${esc(details.price || "")}"
         placeholder="Example: $50 or Contact us">
 
       <label>Short / full description</label>
@@ -1819,80 +1816,320 @@
     `;
   }
 
-  async function saveBotDetails(botName, formId) {
-    const form = $(formId);
+  function readBotForm(form) {
+    const fd = new FormData(form);
+    const videosText = String(fd.get("videos") || "");
 
-    if (!form) return;
-
-    const formData = new FormData(form);
-
-    const description = String(formData.get("description") || "").trim();
-    const price = String(formData.get("price") || "").trim();
-    const features = linesToArray(String(formData.get("features") || ""));
-    const platforms = linesToArray(String(formData.get("platforms") || ""));
-    const videosText = String(formData.get("videos") || "");
-    const risk = String(formData.get("risk") || "").trim();
+    const description = String(fd.get("description") || "").trim();
 
     if (!description) {
-      toast("Please enter a bot description.");
-      return;
+      return { error: "Please enter a bot description." };
     }
 
-    const videos = parseVideos(videosText);
-    const invalidVideoLines = linesToArray(videosText).filter(line => {
-      const separator = line.indexOf("|");
-      const url = separator === -1
-        ? line
-        : line.slice(separator + 1).trim();
-
+    const invalidVideo = linesToArray(videosText).some(line => {
+      const sep = line.indexOf("|");
+      const url = sep === -1 ? line : line.slice(sep + 1).trim();
       return !/^https?:\/\//i.test(url);
     });
 
-    if (invalidVideoLines.length) {
-      toast("One or more video links are invalid. Check the video URL format.");
-      return;
+    if (invalidVideo) {
+      return { error: "One or more video links are invalid. Check the video URL format." };
     }
 
+    return {
+      data: {
+        price: String(fd.get("price") || "").trim(),
+        description,
+        features: linesToArray(String(fd.get("features") || "")),
+        platforms: linesToArray(String(fd.get("platforms") || "")),
+        videos: parseVideos(videosText),
+        risk: String(fd.get("risk") || "").trim()
+      }
+    };
+  }
+
+  async function renderBotManager() {
     let settings;
 
     try {
       settings = await getWebsiteSettings();
     } catch (error) {
-      toast(error.message);
+      $("panelBody").textContent = error.message;
       return;
     }
 
-    const currentBots = settings.bots || {};
+    applySavedBotSettings(settings);
 
-    const updatedBots = {
-      ...currentBots,
-      [botName]: {
-        ...(currentBots[botName] || {}),
-        enabled: currentBots[botName]?.enabled !== false,
-        price,
-        description,
-        features,
-        platforms,
-        videos,
-        risk
-      }
+    const names = getBotNames();
+
+    $("panelBody").innerHTML = `
+      <h3>YFC Bot Manager</h3>
+
+      <p class="admin-note">
+        Edit your bot pages here. Your changes will be saved
+        to Supabase and displayed on your public website.
+      </p>
+
+      <details class="yfc-bot-editor" id="addBotBox">
+        <summary><b>➕ Add new bot</b></summary>
+
+        <form id="addBotForm">
+          <label>Bot name</label>
+          <input name="name" required maxlength="60"
+            placeholder="Example: YFC SCALPER BOT">
+
+          <label>Bot image</label>
+          <input name="imageFile" type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif">
+          <p class="yfc-bot-help">PNG, JPG, WEBP or GIF, maximum 5 MB.</p>
+
+          ${botFormFields({
+            platforms: ["MetaTrader 5 (MT5)"],
+            risk: "Trading involves substantial risk. Past performance does not guarantee future results. Always test on a demo account first."
+          })}
+
+          <button class="btn btn-primary" type="submit">Add this bot</button>
+        </form>
+      </details>
+
+      ${names.map(name => {
+        const details = getBotDetails(name);
+
+        return `
+          <div class="yfc-bot-editor">
+            <h3>${esc(name)}</h3>
+
+            <div class="yfc-image-row">
+              ${
+                details.image
+                  ? `<img class="yfc-image-preview" src="${esc(details.image)}" alt="">`
+                  : '<span class="yfc-bot-help">No image yet</span>'
+              }
+              <input type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif">
+              <button type="button" class="mini-btn"
+                data-change-image="${esc(name)}">
+                Change image of this bot
+              </button>
+            </div>
+
+            <form data-bot-form="${esc(name)}">
+              ${botFormFields(details)}
+              <button class="btn btn-primary" type="submit">
+                Save ${esc(name)}
+              </button>
+            </form>
+          </div>
+        `;
+      }).join("")}
+
+      <div class="notice">
+        Video format: one video per line.
+        Write the video title, then a vertical bar, then the YouTube URL.
+        Example: MT5 Setup Tutorial | https://www.youtube.com/watch?v=VIDEO_ID
+      </div>
+    `;
+
+    $("addBotForm").onsubmit = event => {
+      event.preventDefault();
+      addNewBot($("addBotForm"));
     };
 
+    $$("[data-bot-form]").forEach(form => {
+      form.onsubmit = event => {
+        event.preventDefault();
+        saveBotDetails(form.dataset.botForm, form);
+      };
+    });
+
+    $$("[data-change-image]").forEach(button => {
+      button.onclick = () =>
+        changeBotImage(button.dataset.changeImage, button.closest(".yfc-image-row"));
+    });
+  }
+
+  async function saveBotsToSettings(updatedBots) {
     const { error } = await sb
       .from("yfc_settings")
       .update({ bots: updatedBots })
       .eq("id", 1);
 
-    if (error) {
-      toast("Could not save bot details: " + error.message);
+    if (error) throw error;
+
+    savedBotSettings = updatedBots;
+    await loadPublicSettings();
+  }
+
+  async function saveBotDetails(botName, form) {
+    const result = readBotForm(form);
+
+    if (result.error) {
+      toast(result.error);
       return;
     }
 
-    savedBotSettings = updatedBots;
+    try {
+      const settings = await getWebsiteSettings();
+      const currentBots = settings.bots || {};
 
-    await loadPublicSettings();
+      await saveBotsToSettings({
+        ...currentBots,
+        [botName]: {
+          ...(currentBots[botName] || {}),
+          enabled: currentBots[botName]?.enabled !== false,
+          ...result.data
+        }
+      });
 
-    toast(botName + " details saved successfully.");
+      toast(botName + " details saved successfully.");
+    } catch (error) {
+      toast("Could not save bot details: " + error.message);
+    }
+  }
+
+  async function changeBotImage(botName, row) {
+    const file = row.querySelector("input[type=file]").files[0];
+
+    if (!file) {
+      toast("Please choose an image first.");
+      return;
+    }
+
+    const button = row.querySelector("button");
+    button.disabled = true;
+
+    try {
+      const url = await uploadBotImage(file, botName);
+      const settings = await getWebsiteSettings();
+      const currentBots = settings.bots || {};
+
+      await saveBotsToSettings({
+        ...currentBots,
+        [botName]: {
+          ...(currentBots[botName] || {}),
+          enabled: currentBots[botName]?.enabled !== false,
+          image: url
+        }
+      });
+
+      toast("Bot image updated.");
+      await renderBotManager();
+    } catch (error) {
+      toast(error.message || "Image upload failed.");
+      button.disabled = false;
+    }
+  }
+
+  async function addNewBot(form) {
+    const name = String(new FormData(form).get("name") || "").trim();
+
+    if (!name) {
+      toast("Please enter a bot name.");
+      return;
+    }
+
+    const result = readBotForm(form);
+
+    if (result.error) {
+      toast(result.error);
+      return;
+    }
+
+    const submit = form.querySelector("button[type=submit]");
+    submit.disabled = true;
+
+    try {
+      const settings = await getWebsiteSettings();
+      const currentBots = settings.bots || {};
+
+      const exists = [...Object.keys(BOT_DEFAULTS), ...Object.keys(currentBots)]
+        .some(existing => existing.toLowerCase() === name.toLowerCase());
+
+      if (exists) {
+        toast("A bot with this name already exists.");
+        submit.disabled = false;
+        return;
+      }
+
+      const file = form.elements.imageFile.files[0];
+      const image = file ? await uploadBotImage(file, name) : "";
+
+      await saveBotsToSettings({
+        ...currentBots,
+        [name]: { enabled: true, image, ...result.data }
+      });
+
+      toast(name + " added successfully.");
+      await renderBotManager();
+    } catch (error) {
+      toast("Could not add bot: " + error.message);
+      submit.disabled = false;
+    }
+  }
+
+  // ==========================================
+  // PUBLIC BOT CARDS (new bots + images)
+  // ==========================================
+
+  function renderPublicBotCards() {
+    const container = document.querySelector(".bot-card")?.parentElement;
+
+    if (!container) return;
+
+    getBotNames().forEach(name => {
+      const details = getBotDetails(name);
+
+      let card = $$(".bot-card").find(
+        item => item.querySelector("[data-bot]")?.dataset.bot === name
+      );
+
+      if (!card) {
+        card = document.createElement("article");
+        card.className = "bot-card reveal in-view";
+
+        card.innerHTML = `
+          <h3 class="bot-card-title"></h3>
+          <p class="bot-card-desc"></p>
+          <p><b class="bot-card-price"></b></p>
+          <p class="bot-card-status"></p>
+          <button class="btn btn-primary" type="button">View details</button>
+        `;
+
+        card.querySelector(".bot-card-title").textContent = name;
+        card.querySelector("button").dataset.bot = name;
+
+        container.appendChild(card);
+      }
+
+      const isDynamic = !!card.querySelector(".bot-card-title");
+
+      if (isDynamic) {
+        card.querySelector(".bot-card-desc").textContent =
+          (details.description || "").slice(0, 150);
+
+        card.querySelector(".bot-card-price").textContent =
+          details.price || "Contact for price";
+
+        card.querySelector(".bot-card-status").textContent =
+          details.enabled ? "AVAILABLE" : "CURRENTLY UNAVAILABLE";
+      }
+
+      if (details.image) {
+        let img = card.querySelector("img");
+
+        if (!img) {
+          img = document.createElement("img");
+          img.className = "bot-card-img";
+          card.prepend(img);
+        }
+
+        img.src = details.image;
+        img.alt = name;
+        img.loading = "lazy";
+      }
+    });
+
+    bindBotButtons();
   }
 
   // ==========================================
@@ -1929,6 +2166,8 @@
     }
 
     applySavedBotSettings(settings);
+
+    renderPublicBotCards();
 
     const bots = settings.bots || {};
 
