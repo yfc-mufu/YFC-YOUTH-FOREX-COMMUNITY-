@@ -1036,7 +1036,7 @@
     `;
   }
 
-  // ==========================================
+   // ==========================================
   // NEW BOT ORDER FORM
   // ==========================================
 
@@ -1061,10 +1061,10 @@
       return;
     }
 
-    const bots = settings?.bots || {};
+    applySavedBotSettings(settings);
 
-    const available = ["MUFU BOT", "YFC GRID BOT"].filter(
-      bot => bots[bot]?.enabled !== false
+    const available = getBotNames().filter(name =>
+      getBotDetails(name).enabled
     );
 
     if (!available.length) {
@@ -1074,6 +1074,10 @@
 
     const user = await currentUser();
 
+    const selected = available.includes(selectedBot)
+      ? selectedBot
+      : available[0];
+
     $("panelBody").innerHTML = `
       <h3>Request your YFC bot</h3>
 
@@ -1081,13 +1085,22 @@
 
         <label>Select bot</label>
         <select id="orderBot" required>
-          ${available.map(bot => `
-            <option value="${esc(bot)}"
-              ${bot === selectedBot ? "selected" : ""}>
-              ${esc(bot)}
-            </option>
-          `).join("")}
+          ${available.map(name => {
+            const bot = getBotDetails(name);
+            const label = bot.price
+              ? `${name} — ${bot.price}`
+              : name;
+
+            return `
+              <option value="${esc(name)}"
+                ${name === selected ? "selected" : ""}>
+                ${esc(label)}
+              </option>
+            `;
+          }).join("")}
         </select>
+
+        <div id="selectedOrderBotInfo" class="notice"></div>
 
         <label>Your full name</label>
         <input id="customerName"
@@ -1139,6 +1152,20 @@
       </form>
     `;
 
+    function updateSelectedBotInfo() {
+      const name = $("orderBot").value;
+      const bot = getBotDetails(name);
+
+      $("selectedOrderBotInfo").innerHTML = `
+        <b>${esc(name)}</b>
+        <p>${esc(bot.description || "Bot details coming soon.")}</p>
+        <p><b>Price:</b> ${esc(bot.price || "Contact for price")}</p>
+      `;
+    }
+
+    $("orderBot").onchange = updateSelectedBotInfo;
+    updateSelectedBotInfo();
+
     $("copyYfcWallet").onclick = async () => {
       try {
         await navigator.clipboard.writeText(YFC_PAYMENT.address);
@@ -1157,12 +1184,20 @@
       const bot = $("orderBot").value;
       const additional = $("orderDetails").value.trim();
 
+      const latestDetails = getBotDetails(bot);
+
+      if (!latestDetails.enabled || !getBotNames().includes(bot)) {
+        toast("This bot is no longer available. Please refresh the form.");
+        return;
+      }
+
       const details = [
         "CUSTOMER NAME: " + customerName,
         "CUSTOMER LOGIN EMAIL: " + (user.email || ""),
         "BOT DELIVERY GMAIL: " + customerGmail,
         "PHONE NUMBER: " + customerPhone,
         "BOT: " + bot,
+        "BOT PRICE SHOWN: " + (latestDetails.price || "Contact for price"),
         "PAYMENT CURRENCY: USDT",
         "PAYMENT NETWORK: BEP20",
         "YFC RECEIVING ADDRESS: " + YFC_PAYMENT.address,
@@ -1194,7 +1229,6 @@
       await renderApp();
     };
   }
-
   // ==========================================
   // CUSTOMER PAYMENT SUBMISSION
   // ==========================================
