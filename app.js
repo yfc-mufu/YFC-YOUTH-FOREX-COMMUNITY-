@@ -37,6 +37,8 @@
   let isAdmin = false;
   let savedBotSettings = {};
   let publicSettings = {};
+  let savedPages = {};
+  let settingsLoaded = false;
 
   const $ = id => document.getElementById(id);
   const $$ = selector => [...document.querySelectorAll(selector)];
@@ -144,6 +146,7 @@
 
   function applySavedBotSettings(settings) {
     savedBotSettings = settings?.bots || {};
+    savedPages = settings?.pages || {};
 
     const mufu = getBotDetails("MUFU BOT");
     const grid = getBotDetails("YFC GRID BOT");
@@ -1039,9 +1042,23 @@
 
     const bots = settings?.bots || {};
 
+    const pages = settings?.pages || {};
+
+    const extraProducts = Object.keys(SECTIONS)
+      .filter(key => key !== "bots" && SECTIONS[key].sellable)
+      .flatMap(key =>
+        Object.values(pages[key]?.items || {})
+          .filter(item => item.enabled !== false && item.title)
+          .map(item => item.title)
+      );
+
     const available = [
-      ...new Set([...Object.keys(BOT_DEFAULTS), ...Object.keys(bots)])
-    ].filter(bot => bots[bot]?.enabled !== false);
+      ...new Set([
+        ...Object.keys(BOT_DEFAULTS),
+        ...Object.keys(bots),
+        ...extraProducts
+      ])
+    ].filter(name => bots[name] ? bots[name].enabled !== false : true);
 
     if (!available.length) {
       $("panelBody").textContent = "No bots are currently available.";
@@ -1138,7 +1155,7 @@
         "CUSTOMER LOGIN EMAIL: " + (user.email || ""),
         "BOT DELIVERY GMAIL: " + customerGmail,
         "PHONE NUMBER: " + customerPhone,
-        "BOT: " + bot,
+        "PRODUCT: " + bot,
         "PAYMENT CURRENCY: USDT",
         "PAYMENT NETWORK: BEP20",
         "YFC RECEIVING ADDRESS: " + YFC_PAYMENT.address,
@@ -2149,6 +2166,7 @@
     if (error || !settings) return;
 
     publicSettings = settings;
+    settingsLoaded = true;
 
     const links = [
       ["waLink", settings.whatsapp_url],
@@ -2171,6 +2189,7 @@
     applySavedBotSettings(settings);
 
     renderPublicBotCards();
+    refreshOpenPage();
 
     const bots = settings.bots || {};
 
@@ -2227,46 +2246,989 @@
   }
 
   // ==========================================
-  // LEFT SIDEBAR MENU
+  // YFC PAGES, TOP BAR AND SIDEBAR
   // ==========================================
 
-  // Edit this list to add, remove or rename menu items.
-  // Use ONE of: scroll (CSS selector on this page), url (link or function), soon (shows "coming soon")
-  const SIDEBAR_ITEMS = [
-    { icon: "🤖", label: "YFC Bots", scroll: ".bot-card" },
-    { icon: "📈", label: "YFC Indicators", soon: true },
-    { icon: "🧠", label: "YFC Strategies", soon: true },
-    { icon: "📘", label: "Using YFC", soon: true },
-    { icon: "🎬", label: "YFC Reels", soon: true },
-    { icon: "📸", label: "YFC Instagram", url: () => publicSettings.instagram_url },
-    { icon: "💬", label: "YFC Discord Updates", url: () => publicSettings.discord_url }
-  ];
+  const PAGE_PREFIX = "page-";
 
-  function initSidebar() {
-    if ($("yfcSidebar")) return;
+  const DEFAULT_RISK =
+    "Trading involves substantial risk. Past performance does not guarantee future results. Always test on a demo account first.";
 
-    const sideStyle = document.createElement("style");
+  // Only these buttons are shown horizontally on the front page and on every YFC page.
+  const HOME_BAR = ["bots", "indicators"];
 
-    sideStyle.textContent = `
-      .yfc-fab {
-        position:fixed; left:14px; top:96px; z-index:9990;
-        width:52px; height:52px; border-radius:50%;
-        border:1px solid rgba(180,255,70,.5);
-        background:#101510; color:#b7ff54;
-        font:800 14px/1 inherit; letter-spacing:.5px;
-        cursor:pointer; box-shadow:0 6px 20px rgba(0,0,0,.35);
+  // Every page of the website. Add a new entry here to create one more page.
+  // sellable: true  -> price, platforms, risk text and a "Request this" button
+  const SECTIONS = {
+    bots: {
+      icon: "🤖", label: "YFC Bots", singular: "bot", sellable: true,
+      intro: "Automated trading bots by YFC."
+    },
+    indicators: {
+      icon: "📈", label: "YFC Indicators", singular: "indicator", sellable: true,
+      intro: "Trading indicators by YFC."
+    },
+    strategies: {
+      icon: "🧠", label: "YFC Strategies", singular: "strategy",
+      intro: "Trading strategies shared by YFC."
+    },
+    using: {
+      icon: "📘", label: "Using YFC", singular: "guide",
+      intro: "Guides and tutorials to help you use YFC products."
+    },
+    reels: {
+      icon: "🎬", label: "YFC Reels", singular: "reel",
+      intro: "Short videos and reels from YFC."
+    },
+    instagram: {
+      icon: "📸", label: "YFC Instagram", singular: "post",
+      intro: "Updates from the YFC Instagram page.",
+      linkKey: "instagram_url", linkLabel: "Open Instagram ↗"
+    },
+    discord: {
+      icon: "💬", label: "YFC Discord Updates", singular: "update",
+      intro: "Latest announcements from the YFC Discord community.",
+      linkKey: "discord_url", linkLabel: "Open Discord ↗"
+    }
+  };
+
+  let currentPageKey = null;
+
+  // ---------- data helpers ----------
+
+  function normalizeItem(raw) {
+    const it = raw || {};
+
+    return {
+      title: it.title || "Untitled",
+      description: it.description || "",
+      price: it.price || "",
+      image: it.image || "",
+      link: it.link || "",
+      risk: it.risk || "",
+      created: it.created || 0,
+      enabled: it.enabled !== false,
+      features: Array.isArray(it.features) ? it.features : [],
+      platforms: Array.isArray(it.platforms) ? it.platforms : [],
+      videos: Array.isArray(it.videos) ? it.videos : []
+    };
+  }
+
+  function getSectionItems(key) {
+    if (key === "bots") {
+      return getBotNames().map(name => ({
+        ...normalizeItem(getBotDetails(name)),
+        id: name,
+        title: name,
+        isDefault: !!BOT_DEFAULTS[name]
+      }));
+    }
+
+    return Object.entries(savedPages[key]?.items || {})
+      .map(([id, raw]) => ({ ...normalizeItem(raw), id, isDefault: false }))
+      .sort((a, b) => a.created - b.created);
+  }
+
+  async function savePagesToSettings(nextPages) {
+    const { error } = await sb
+      .from("yfc_settings")
+      .update({ pages: nextPages })
+      .eq("id", 1);
+
+    if (error) {
+      throw new Error(
+        /pages/i.test(error.message)
+          ? "Database setup missing: add the 'pages' column in Supabase (see setup SQL)."
+          : error.message
+      );
+    }
+
+    savedPages = nextPages;
+    await loadPublicSettings();
+  }
+
+  async function saveSectionItem(key, id, patch) {
+    const settings = await getWebsiteSettings();
+
+    if (key === "bots") {
+      const bots = settings.bots || {};
+
+      await saveBotsToSettings({
+        ...bots,
+        [id]: {
+          ...(bots[id] || {}),
+          enabled: bots[id]?.enabled !== false,
+          ...patch
+        }
+      });
+
+      return;
+    }
+
+    const pages = settings.pages || {};
+    const section = pages[key] || {};
+    const items = section.items || {};
+
+    await savePagesToSettings({
+      ...pages,
+      [key]: {
+        ...section,
+        items: { ...items, [id]: { ...(items[id] || {}), ...patch } }
+      }
+    });
+  }
+
+  async function deleteSectionItem(key, id) {
+    const settings = await getWebsiteSettings();
+
+    if (key === "bots") {
+      const bots = { ...(settings.bots || {}) };
+      delete bots[id];
+      await saveBotsToSettings(bots);
+      return;
+    }
+
+    const pages = settings.pages || {};
+    const section = pages[key] || {};
+    const items = { ...(section.items || {}) };
+
+    delete items[id];
+
+    await savePagesToSettings({ ...pages, [key]: { ...section, items } });
+  }
+
+  async function refreshAdminState() {
+    if (!sb) return;
+
+    try {
+      const user = await currentUser();
+      isAdmin = user ? await getAdmin() : false;
+    } catch {
+      isAdmin = false;
+    }
+
+    refreshOpenPage();
+  }
+
+  async function startOrder() {
+    closeAll();
+
+    if (!sb) {
+      authModal("signin");
+      return;
+    }
+
+    const user = await currentUser();
+
+    if (!user) {
+      authModal("signin");
+      return;
+    }
+
+    await showDashboard("neworder");
+  }
+
+  function pickImageFile() {
+    return new Promise(resolve => {
+      const input = document.createElement("input");
+
+      input.type = "file";
+      input.accept = ALLOWED_IMAGE_TYPES.join(",");
+      input.onchange = () => resolve(input.files[0] || null);
+      input.click();
+    });
+  }
+
+  // ---------- navigation ----------
+
+  function goTo(key) {
+    location.hash = PAGE_PREFIX + key;
+  }
+
+  function goHome() {
+    if (location.hash) {
+      history.pushState(null, "", location.pathname + location.search);
+    }
+
+    routeFromHash();
+  }
+
+  function routeFromHash() {
+    const hash = location.hash.replace(/^#/, "");
+
+    if (hash.startsWith(PAGE_PREFIX)) {
+      const key = hash.slice(PAGE_PREFIX.length);
+
+      if (SECTIONS[key]) {
+        showSectionPage(key);
+        return;
+      }
+    }
+
+    hidePageView();
+  }
+
+  function highlightTopbars() {
+    $$("[data-yfc-go]").forEach(button => {
+      button.classList.toggle("active", button.dataset.yfcGo === currentPageKey);
+    });
+
+    $$("[data-side]").forEach(button => {
+      button.classList.toggle(
+        "active",
+        button.dataset.side === (currentPageKey || "home")
+      );
+    });
+  }
+
+  function openSide() {
+    $("yfcSidebar")?.classList.add("open");
+    $("yfcSideOverlay")?.classList.add("open");
+  }
+
+  function closeSide() {
+    $("yfcSidebar")?.classList.remove("open");
+    $("yfcSideOverlay")?.classList.remove("open");
+  }
+
+  function buildTopbar(inPage) {
+    const bar = document.createElement("div");
+
+    bar.className = "yfc-topbar";
+
+    bar.innerHTML = `
+      <button type="button" class="yfc-burger" aria-label="Open menu"
+        data-yfc-menu>
+        <span></span><span></span><span></span>
+      </button>
+
+      ${
+        inPage
+          ? '<button type="button" class="yfc-hbtn" data-yfc-home>🏠 Home</button>'
+          : ""
       }
 
-      .yfc-fab-box {
-        position:fixed; left:14px; top:156px; z-index:9990;
-        padding:10px 16px; border-radius:10px;
+      <nav class="yfc-hbar">
+        ${HOME_BAR.map(key => `
+          <button type="button" class="yfc-hbtn" data-yfc-go="${key}">
+            ${SECTIONS[key].icon} ${esc(SECTIONS[key].label)}
+          </button>
+        `).join("")}
+      </nav>
+    `;
+
+    bar.querySelector("[data-yfc-menu]").onclick = openSide;
+
+    bar.querySelector("[data-yfc-home]")?.addEventListener("click", goHome);
+
+    bar.querySelectorAll("[data-yfc-go]").forEach(button => {
+      button.onclick = () => goTo(button.dataset.yfcGo);
+    });
+
+    return bar;
+  }
+
+  // ---------- page view ----------
+
+  async function showSectionPage(key) {
+    const view = $("yfcPageView");
+
+    if (!view || !SECTIONS[key]) return;
+
+    currentPageKey = key;
+    view.classList.add("open");
+    view.scrollTop = 0;
+    document.body.style.overflow = "hidden";
+    highlightTopbars();
+
+    if (!settingsLoaded) {
+      $("yfcPageMain").innerHTML = '<p class="yfc-empty">Loading...</p>';
+      await loadPublicSettings();
+    }
+
+    if (currentPageKey === key) renderSectionPage();
+  }
+
+  function hidePageView() {
+    currentPageKey = null;
+    $("yfcPageView")?.classList.remove("open");
+    document.body.style.overflow = "";
+    highlightTopbars();
+  }
+
+  function refreshOpenPage() {
+    if (currentPageKey && $("yfcPageMain")) renderSectionPage();
+  }
+
+  function itemCard(key, item) {
+    const desc =
+      item.description.length > 140
+        ? item.description.slice(0, 140) + "…"
+        : item.description;
+
+    const viewButton =
+      key === "bots"
+        ? `<button type="button" class="yfc-btn primary"
+             data-bot="${esc(item.id)}">View details</button>`
+        : `<button type="button" class="yfc-btn primary"
+             data-act="view" data-id="${esc(item.id)}">View details</button>`;
+
+    return `
+      <article class="yfc-card">
+        ${
+          item.image
+            ? `<img src="${esc(item.image)}" alt="${esc(item.title)}" loading="lazy">`
+            : ""
+        }
+
+        ${item.enabled ? "" : '<span class="yfc-badge">Hidden from visitors</span>'}
+
+        <h3>${esc(item.title)}</h3>
+
+        ${item.price ? `<p class="yfc-price">${esc(item.price)}</p>` : ""}
+        ${desc ? `<p>${esc(desc)}</p>` : ""}
+
+        <div class="yfc-card-actions">
+          ${viewButton}
+
+          ${
+            isAdmin
+              ? `
+                <button type="button" class="yfc-btn"
+                  data-act="edit" data-id="${esc(item.id)}">✏️ Edit</button>
+
+                <button type="button" class="yfc-btn"
+                  data-act="image" data-id="${esc(item.id)}">🖼 Change image</button>
+
+                ${
+                  item.isDefault
+                    ? ""
+                    : `<button type="button" class="yfc-btn danger"
+                         data-act="delete" data-id="${esc(item.id)}">🗑 Delete</button>`
+                }
+              `
+              : ""
+          }
+        </div>
+      </article>
+    `;
+  }
+
+  function renderSectionPage() {
+    const key = currentPageKey;
+    const section = SECTIONS[key];
+    const main = $("yfcPageMain");
+
+    if (!section || !main) return;
+
+    const all = getSectionItems(key);
+    const items = isAdmin ? all : all.filter(item => item.enabled);
+
+    const linkUrl = section.linkKey ? publicSettings[section.linkKey] : "";
+    const linkOk = /^https?:\/\//i.test(linkUrl || "");
+
+    main.innerHTML = `
+      <div class="yfc-page-head">
+        <div>
+          <h1>${section.icon} ${esc(section.label)}</h1>
+          <p class="yfc-page-intro">${esc(section.intro)}</p>
+        </div>
+
+        <div class="yfc-head-actions">
+          ${
+            section.linkKey
+              ? linkOk
+                ? `<a class="yfc-btn primary" href="${esc(linkUrl)}"
+                     target="_blank" rel="noopener">${esc(section.linkLabel)}</a>`
+                : isAdmin
+                  ? '<span class="yfc-help">Set this link in Dashboard → Site settings.</span>'
+                  : ""
+              : ""
+          }
+
+          ${
+            isAdmin
+              ? `<button type="button" class="yfc-btn primary" data-act="add">
+                   ➕ Add new ${esc(section.singular)}
+                 </button>`
+              : ""
+          }
+        </div>
+      </div>
+
+      ${
+        items.length
+          ? `<div class="yfc-grid">${items.map(item => itemCard(key, item)).join("")}</div>`
+          : `<p class="yfc-empty">Nothing here yet${
+              isAdmin ? ". Use the Add button above." : ". Please check back soon."
+            }</p>`
+      }
+    `;
+
+    bindBotButtons();
+  }
+
+  // ---------- overlays (editor and details) ----------
+
+  function ensureOverlay(id) {
+    let el = $(id);
+
+    if (!el) {
+      el = document.createElement("div");
+      el.id = id;
+      el.className = "yfc-overlay";
+
+      el.addEventListener("click", event => {
+        if (event.target === el || event.target.closest("[data-ov-close]")) {
+          closeOverlay(id);
+        }
+      });
+
+      document.body.appendChild(el);
+    }
+
+    return el;
+  }
+
+  function closeOverlay(id) {
+    $(id)?.classList.remove("open");
+  }
+
+  function itemFormFields(key, item, isNew) {
+    const full = !!SECTIONS[key].sellable;
+    const lockName = key === "bots" && !isNew;
+
+    return `
+      <label>Name</label>
+      <input type="text" name="title" required maxlength="80"
+        value="${esc(item.title || "")}" ${lockName ? "readonly" : ""}>
+      ${
+        lockName
+          ? '<p class="yfc-help">A bot name cannot be changed because orders use it.</p>'
+          : ""
+      }
+
+      <label>Image</label>
+      ${
+        item.image
+          ? `<img class="yfc-editor-thumb" src="${esc(item.image)}" alt="">`
+          : ""
+      }
+      <input type="file" name="imageFile"
+        accept="image/png,image/jpeg,image/webp,image/gif">
+      <p class="yfc-help">PNG, JPG, WEBP or GIF, maximum 5 MB.${
+        item.image ? " Choose a file only to replace the current image." : ""
+      }</p>
+
+      ${
+        full
+          ? `<label>Price</label>
+             <input type="text" name="price" value="${esc(item.price || "")}"
+               placeholder="Example: $50 or Contact us">`
+          : ""
+      }
+
+      <label>Description</label>
+      <textarea name="description" rows="5"
+        ${full ? "required" : ""}>${esc(item.description || "")}</textarea>
+
+      <label>Features (one per line)</label>
+      <textarea name="features" rows="4">${esc((item.features || []).join("\n"))}</textarea>
+
+      ${
+        full
+          ? `<label>Supported platforms (one per line)</label>
+             <textarea name="platforms" rows="3">${esc((item.platforms || []).join("\n"))}</textarea>`
+          : ""
+      }
+
+      <label>Videos (one per line: Title | YouTube URL)</label>
+      <textarea name="videos" rows="3"
+        placeholder="Setup Tutorial | https://www.youtube.com/watch?v=VIDEO_ID">${esc(videosToText(item.videos))}</textarea>
+
+      <label>External link (optional)</label>
+      <input type="text" name="link" value="${esc(item.link || "")}"
+        placeholder="https://...">
+
+      ${
+        full
+          ? `<label>Risk disclaimer</label>
+             <textarea name="risk" rows="3">${esc(item.risk || "")}</textarea>`
+          : ""
+      }
+
+      <label class="yfc-check">
+        <input type="checkbox" name="enabled"
+          ${item.enabled !== false ? "checked" : ""}>
+        Visible to visitors / available
+      </label>
+
+      <div class="yfc-editor-actions">
+        <button type="button" class="yfc-btn" data-ov-close>Cancel</button>
+        <button type="submit" class="yfc-btn primary">Save</button>
+      </div>
+    `;
+  }
+
+  function readItemForm(form, key) {
+    const section = SECTIONS[key];
+    const fd = new FormData(form);
+    const get = name => String(fd.get(name) || "").trim();
+
+    const title = get("title");
+
+    if (!title) return { error: "Please enter a name." };
+
+    const description = get("description");
+
+    if (section.sellable && !description) {
+      return { error: "Please enter a description." };
+    }
+
+    const videosText = String(fd.get("videos") || "");
+
+    const badVideo = linesToArray(videosText).some(line => {
+      const sep = line.indexOf("|");
+      const url = sep === -1 ? line : line.slice(sep + 1).trim();
+      return !/^https?:\/\//i.test(url);
+    });
+
+    if (badVideo) {
+      return { error: "One or more video links are invalid. Use: Title | https://..." };
+    }
+
+    const link = get("link");
+
+    if (link && !/^https?:\/\//i.test(link)) {
+      return { error: "The external link must start with http:// or https://" };
+    }
+
+    const data = {
+      description,
+      features: linesToArray(String(fd.get("features") || "")),
+      videos: parseVideos(videosText),
+      link,
+      enabled: fd.get("enabled") === "on"
+    };
+
+    if (section.sellable) {
+      data.price = get("price");
+      data.platforms = linesToArray(String(fd.get("platforms") || ""));
+      data.risk = get("risk");
+    }
+
+    return { title, data };
+  }
+
+  function openItemEditor(key, id) {
+    const section = SECTIONS[key];
+    const isNew = !id;
+
+    const item = isNew
+      ? {
+          title: "",
+          description: "",
+          price: "",
+          image: "",
+          link: "",
+          risk: section.sellable ? DEFAULT_RISK : "",
+          enabled: true,
+          features: [],
+          platforms: section.sellable ? ["MetaTrader 5 (MT5)"] : [],
+          videos: []
+        }
+      : getSectionItems(key).find(entry => entry.id === id);
+
+    if (!item) return;
+
+    const box = ensureOverlay("yfcEditor");
+
+    box.innerHTML = `
+      <div class="yfc-ov-panel">
+        <button type="button" class="yfc-ov-close" data-ov-close
+          aria-label="Close">✕</button>
+
+        <h2>${
+          isNew
+            ? "Add new " + esc(section.singular)
+            : "Edit " + esc(item.title)
+        }</h2>
+
+        <form id="yfcEditorForm">${itemFormFields(key, item, isNew)}</form>
+      </div>
+    `;
+
+    box.classList.add("open");
+
+    const form = $("yfcEditorForm");
+
+    form.onsubmit = async event => {
+      event.preventDefault();
+
+      const result = readItemForm(form, key);
+
+      if (result.error) {
+        toast(result.error);
+        return;
+      }
+
+      const clash = getSectionItems(key).some(other =>
+        other.id !== id &&
+        other.title.toLowerCase() === result.title.toLowerCase()
+      );
+
+      if (clash) {
+        toast("An item with this name already exists here.");
+        return;
+      }
+
+      const submit = form.querySelector("button[type=submit]");
+      submit.disabled = true;
+
+      try {
+        const patch = { ...result.data };
+        const file = form.elements.imageFile.files[0];
+
+        if (file) {
+          patch.image = await uploadBotImage(file, key + "-" + result.title);
+        }
+
+        if (key === "bots") {
+          await saveSectionItem("bots", isNew ? result.title : id, patch);
+        } else {
+          const itemId = isNew ? "i" + Date.now().toString(36) : id;
+
+          patch.title = result.title;
+
+          if (isNew) patch.created = Date.now();
+
+          await saveSectionItem(key, itemId, patch);
+        }
+
+        closeOverlay("yfcEditor");
+        toast(isNew ? "Added successfully." : "Saved successfully.");
+      } catch (error) {
+        toast("Could not save: " + (error.message || error));
+        submit.disabled = false;
+      }
+    };
+  }
+
+  async function changeItemImage(key, id) {
+    const item = getSectionItems(key).find(entry => entry.id === id);
+
+    if (!item) return;
+
+    const file = await pickImageFile();
+
+    if (!file) return;
+
+    try {
+      toast("Uploading image...");
+
+      const url = await uploadBotImage(file, key + "-" + item.title);
+
+      await saveSectionItem(key, id, { image: url });
+
+      toast("Image updated.");
+    } catch (error) {
+      toast(error.message || "Image upload failed.");
+    }
+  }
+
+  async function removeItem(key, id) {
+    const item = getSectionItems(key).find(entry => entry.id === id);
+
+    if (!item) return;
+
+    if (!confirm('Delete "' + item.title + '"? This cannot be undone.')) return;
+
+    try {
+      await deleteSectionItem(key, id);
+      toast("Deleted.");
+    } catch (error) {
+      toast(error.message || "Could not delete.");
+    }
+  }
+
+  function openItemDetail(key, id) {
+    const section = SECTIONS[key];
+    const item = getSectionItems(key).find(entry => entry.id === id);
+
+    if (!item) return;
+
+    const box = ensureOverlay("yfcDetail");
+
+    const videos = item.videos
+      .map(video => `<h4>${esc(video.title || "Video")}</h4>${videoEmbed(video.url)}`)
+      .join("");
+
+    const hasLink = /^https?:\/\//i.test(item.link);
+
+    box.innerHTML = `
+      <div class="yfc-ov-panel">
+        <button type="button" class="yfc-ov-close" data-ov-close
+          aria-label="Close">✕</button>
+
+        ${
+          item.image
+            ? `<img class="yfc-detail-img" src="${esc(item.image)}" alt="${esc(item.title)}">`
+            : ""
+        }
+
+        <h2>${esc(item.title)}</h2>
+
+        ${item.price ? `<p class="yfc-price">${esc(item.price)}</p>` : ""}
+
+        ${
+          item.description
+            ? `<p style="white-space:pre-wrap">${esc(item.description)}</p>`
+            : ""
+        }
+
+        ${
+          item.features.length
+            ? `<h4>Features</h4>
+               <ul class="bot-detail-list">
+                 ${item.features.map(text => `<li>${esc(text)}</li>`).join("")}
+               </ul>`
+            : ""
+        }
+
+        ${
+          item.platforms.length
+            ? `<h4>Supported platforms</h4>
+               <ul class="bot-detail-list">
+                 ${item.platforms.map(text => `<li>${esc(text)}</li>`).join("")}
+               </ul>`
+            : ""
+        }
+
+        ${videos ? `<h4>Videos</h4>${videos}` : ""}
+
+        ${
+          item.risk
+            ? `<h4>Risk disclaimer</h4><p>${esc(item.risk)}</p>`
+            : ""
+        }
+
+        <div class="yfc-editor-actions">
+          ${
+            hasLink
+              ? `<a class="yfc-btn" href="${esc(item.link)}"
+                   target="_blank" rel="noopener">Open link ↗</a>`
+              : ""
+          }
+
+          ${
+            section.sellable && item.enabled
+              ? '<button type="button" class="yfc-btn primary" data-request>Request this</button>'
+              : ""
+          }
+        </div>
+      </div>
+    `;
+
+    box.classList.add("open");
+
+    box.querySelector("[data-request]")?.addEventListener("click", () => {
+      closeOverlay("yfcDetail");
+      selectedBot = item.title;
+      startOrder();
+    });
+  }
+
+  // ---------- start everything ----------
+
+  function initYfcNavigation() {
+    if ($("yfcPageView")) return;
+
+    const navStyle = document.createElement("style");
+
+    navStyle.textContent = `
+      .modal { z-index:10050 !important; }
+      #toast { z-index:10300 !important; }
+
+      .yfc-topbar {
+        display:flex; align-items:center; gap:10px;
+        padding:10px 14px;
+        background:#0b100b;
+        border-bottom:1px solid rgba(180,255,70,.18);
+      }
+
+      .yfc-burger {
+        flex:0 0 auto;
+        width:44px; height:44px;
+        display:flex; flex-direction:column;
+        justify-content:center; align-items:center; gap:5px;
+        border-radius:10px;
         border:1px solid rgba(180,255,70,.35);
-        background:#101510; color:#fff; font:inherit; font-size:13px;
-        cursor:pointer; display:none;
-        box-shadow:0 6px 20px rgba(0,0,0,.35);
+        background:rgba(180,255,70,.06);
+        cursor:pointer;
       }
 
-      .yfc-fab-box.show { display:block; }
+      .yfc-burger span {
+        display:block; width:20px; height:2px;
+        border-radius:2px; background:#b7ff54;
+      }
+
+      .yfc-hbar {
+        display:flex; gap:8px;
+        overflow-x:auto; scrollbar-width:none;
+      }
+
+      .yfc-hbar::-webkit-scrollbar { display:none; }
+
+      .yfc-hbtn {
+        white-space:nowrap;
+        padding:10px 18px; border-radius:999px;
+        border:1px solid rgba(180,255,70,.35);
+        background:transparent; color:#fff;
+        font:inherit; font-size:14px; font-weight:600;
+        cursor:pointer;
+      }
+
+      .yfc-hbtn:hover, .yfc-hbtn.active {
+        background:#b7ff54; color:#101510;
+      }
+
+      .yfc-pageview {
+        position:fixed; inset:0; z-index:9000;
+        display:none; overflow-y:auto;
+        background:#0a0f0a; color:#fff;
+      }
+
+      .yfc-pageview.open { display:block; }
+
+      .yfc-pageview > .yfc-topbar {
+        position:sticky; top:0; z-index:10;
+      }
+
+      .yfc-page-main {
+        max-width:1100px; margin:0 auto;
+        padding:26px 18px 90px;
+      }
+
+      .yfc-page-head {
+        display:flex; flex-wrap:wrap;
+        align-items:center; justify-content:space-between;
+        gap:14px; margin-bottom:24px;
+      }
+
+      .yfc-page-head h1 { margin:0; font-size:28px; }
+      .yfc-page-intro { margin:6px 0 0; opacity:.75; }
+
+      .yfc-head-actions {
+        display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+      }
+
+      .yfc-grid {
+        display:grid; gap:18px;
+        grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));
+      }
+
+      .yfc-card {
+        display:flex; flex-direction:column; gap:8px;
+        padding:14px; border-radius:14px;
+        border:1px solid rgba(180,255,70,.2);
+        background:rgba(180,255,70,.04);
+      }
+
+      .yfc-card img {
+        width:100%; aspect-ratio:16/9;
+        object-fit:cover; border-radius:10px;
+      }
+
+      .yfc-card h3 { margin:4px 0 0; }
+      .yfc-card p { margin:0; font-size:14px; line-height:1.5; opacity:.85; }
+
+      .yfc-price { color:#b7ff54; font-weight:700; opacity:1 !important; }
+
+      .yfc-card-actions {
+        display:flex; flex-wrap:wrap; gap:8px;
+        margin-top:auto; padding-top:8px;
+      }
+
+      .yfc-btn {
+        display:inline-block;
+        padding:9px 16px; border-radius:10px;
+        border:1px solid rgba(180,255,70,.4);
+        background:transparent; color:#fff;
+        font:inherit; font-size:13px; text-decoration:none;
+        cursor:pointer;
+      }
+
+      .yfc-btn.primary {
+        background:#b7ff54; border-color:#b7ff54;
+        color:#101510; font-weight:700;
+      }
+
+      .yfc-btn.danger { border-color:rgba(255,90,90,.6); color:#ff8a8a; }
+
+      .yfc-btn:disabled { opacity:.5; cursor:default; }
+
+      .yfc-badge {
+        align-self:flex-start;
+        padding:2px 8px; border-radius:20px;
+        background:rgba(255,200,0,.15); color:#ffd54a;
+        font-size:11px;
+      }
+
+      .yfc-empty { padding:50px 10px; text-align:center; opacity:.7; }
+      .yfc-help { margin:5px 0 0; font-size:12px; opacity:.7; }
+
+      .yfc-overlay {
+        position:fixed; inset:0; z-index:10200;
+        display:none; overflow-y:auto;
+        padding:20px 12px;
+        background:rgba(0,0,0,.72);
+      }
+
+      .yfc-overlay.open { display:block; }
+
+      .yfc-ov-panel {
+        position:relative;
+        max-width:640px; margin:0 auto; padding:22px;
+        border-radius:16px;
+        border:1px solid rgba(180,255,70,.3);
+        background:#0d120d; color:#fff;
+      }
+
+      .yfc-ov-panel h2 { margin:0 40px 14px 0; }
+
+      .yfc-ov-close {
+        position:absolute; top:12px; right:14px;
+        border:0; background:none; color:#fff;
+        font-size:20px; cursor:pointer;
+      }
+
+      .yfc-ov-panel label {
+        display:block; margin:14px 0 6px; font-size:13px;
+      }
+
+      .yfc-ov-panel input[type=text],
+      .yfc-ov-panel textarea {
+        width:100%; box-sizing:border-box;
+        padding:10px; border-radius:8px;
+        border:1px solid rgba(180,255,70,.25);
+        background:#151b15; color:#fff; font:inherit;
+      }
+
+      .yfc-ov-panel input[type=file] { width:100%; box-sizing:border-box; }
+
+      .yfc-ov-panel .yfc-check {
+        display:flex; align-items:center; gap:8px;
+      }
+
+      .yfc-editor-thumb, .yfc-detail-img {
+        display:block; width:100%; max-height:240px;
+        object-fit:cover; border-radius:10px; margin-bottom:10px;
+      }
+
+      .yfc-editor-actions {
+        display:flex; flex-wrap:wrap; justify-content:flex-end;
+        gap:10px; margin-top:20px;
+      }
 
       .yfc-side-overlay {
         position:fixed; inset:0; z-index:9998;
@@ -2295,7 +3257,8 @@
       }
 
       .yfc-side-head button {
-        background:none; border:0; color:#fff; font-size:20px; cursor:pointer;
+        border:0; background:none; color:#fff;
+        font-size:20px; cursor:pointer;
       }
 
       .yfc-side-list { flex:1; overflow-y:auto; padding:10px; }
@@ -2305,39 +3268,77 @@
         width:100%; padding:13px 14px; margin-bottom:4px;
         border:0; border-radius:10px;
         background:transparent; color:inherit;
-        font:inherit; font-size:14px; text-align:left; cursor:pointer;
+        font:inherit; font-size:14px; text-align:left;
+        cursor:pointer;
       }
 
-      .yfc-side-item:hover { background:rgba(180,255,70,.1); }
+      .yfc-side-item:hover, .yfc-side-item.active {
+        background:rgba(180,255,70,.12);
+      }
 
       .yfc-side-foot {
         padding:10px;
         border-top:1px solid rgba(180,255,70,.15);
       }
+
+      @media(max-width:520px) {
+        .yfc-hbtn { padding:9px 14px; font-size:13px; }
+        .yfc-page-head h1 { font-size:22px; }
+      }
     `;
 
-    document.head.appendChild(sideStyle);
+    document.head.appendChild(navStyle);
 
-    const wrap = document.createElement("div");
+    // ----- page view (one full page per section) -----
+    const view = document.createElement("div");
 
-    wrap.innerHTML = `
-      <button type="button" class="yfc-fab" id="yfcFab"
-        aria-label="YFC menu">YFC</button>
+    view.id = "yfcPageView";
+    view.className = "yfc-pageview";
+    view.appendChild(buildTopbar(true));
 
-      <button type="button" class="yfc-fab-box" id="yfcFabBox">☰ Menu</button>
+    const main = document.createElement("main");
 
+    main.id = "yfcPageMain";
+    main.className = "yfc-page-main";
+    view.appendChild(main);
+
+    document.body.appendChild(view);
+
+    main.addEventListener("click", event => {
+      const button = event.target.closest("[data-act]");
+
+      if (!button) return;
+
+      const key = currentPageKey;
+      const id = button.dataset.id;
+
+      if (button.dataset.act === "add") openItemEditor(key, null);
+      if (button.dataset.act === "view") openItemDetail(key, id);
+      if (button.dataset.act === "edit") openItemEditor(key, id);
+      if (button.dataset.act === "image") changeItemImage(key, id);
+      if (button.dataset.act === "delete") removeItem(key, id);
+    });
+
+    // ----- vertical sidebar (opened by the three lines) -----
+    const side = document.createElement("div");
+
+    side.innerHTML = `
       <div class="yfc-side-overlay" id="yfcSideOverlay"></div>
 
-      <aside class="yfc-sidebar" id="yfcSidebar" aria-hidden="true">
+      <aside class="yfc-sidebar" id="yfcSidebar">
         <div class="yfc-side-head">
           <b>YFC</b>
           <button type="button" id="yfcSideClose" aria-label="Close menu">✕</button>
         </div>
 
         <nav class="yfc-side-list">
-          ${SIDEBAR_ITEMS.map((item, i) => `
-            <button type="button" class="yfc-side-item" data-side="${i}">
-              <span>${item.icon}</span>${esc(item.label)}
+          <button type="button" class="yfc-side-item" data-side="home">
+            <span>🏠</span>Home
+          </button>
+
+          ${Object.keys(SECTIONS).map(key => `
+            <button type="button" class="yfc-side-item" data-side="${key}">
+              <span>${SECTIONS[key].icon}</span>${esc(SECTIONS[key].label)}
             </button>
           `).join("")}
         </nav>
@@ -2350,63 +3351,17 @@
       </aside>
     `;
 
-    document.body.appendChild(wrap);
+    document.body.appendChild(side);
 
-    const sidebar = $("yfcSidebar");
-    const overlay = $("yfcSideOverlay");
-    const fabBox = $("yfcFabBox");
-
-    function openSide() {
-      fabBox.classList.remove("show");
-      sidebar.classList.add("open");
-      overlay.classList.add("open");
-      sidebar.setAttribute("aria-hidden", "false");
-    }
-
-    function closeSide() {
-      sidebar.classList.remove("open");
-      overlay.classList.remove("open");
-      sidebar.setAttribute("aria-hidden", "true");
-    }
-
-    $("yfcFab").onclick = () => fabBox.classList.toggle("show");
-    fabBox.onclick = openSide;
-    overlay.onclick = closeSide;
+    $("yfcSideOverlay").onclick = closeSide;
     $("yfcSideClose").onclick = closeSide;
-
-    document.addEventListener("keydown", event => {
-      if (event.key === "Escape") closeSide();
-    });
-
-    document.addEventListener("click", event => {
-      if (!event.target.closest("#yfcFab, #yfcFabBox")) {
-        fabBox.classList.remove("show");
-      }
-    });
 
     $$("[data-side]").forEach(button => {
       button.onclick = () => {
-        const item = SIDEBAR_ITEMS[Number(button.dataset.side)];
-
         closeSide();
 
-        if (item.scroll) {
-          const target = document.querySelector(item.scroll);
-          (target?.closest("section") || target)?.scrollIntoView({
-            behavior: "smooth",
-            block: "start"
-          });
-          return;
-        }
-
-        const url = typeof item.url === "function" ? item.url() : item.url;
-
-        if (url) {
-          window.open(url, "_blank", "noopener");
-          return;
-        }
-
-        toast(item.label + " is coming soon.");
+        if (button.dataset.side === "home") goHome();
+        else goTo(button.dataset.side);
       };
     });
 
@@ -2414,6 +3369,52 @@
       closeSide();
       showDashboard("tickets");
     };
+
+    // ----- horizontal bar on the front page, under the site header -----
+    const header = document.querySelector("header");
+    const bar = buildTopbar(false);
+
+    if (header) {
+      const position = getComputedStyle(header).position;
+
+      bar.style.position = "sticky";
+      bar.style.zIndex = "40";
+      bar.style.top =
+        position === "fixed" || position === "sticky"
+          ? header.offsetHeight + "px"
+          : "0px";
+
+      if (position === "fixed") {
+        bar.style.marginTop = header.offsetHeight + "px";
+      }
+
+      header.insertAdjacentElement("afterend", bar);
+    } else {
+      bar.style.position = "sticky";
+      bar.style.top = "0px";
+      bar.style.zIndex = "40";
+      document.body.prepend(bar);
+    }
+
+    // ----- keyboard, routing, admin state -----
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+
+      closeSide();
+      closeOverlay("yfcEditor");
+      closeOverlay("yfcDetail");
+    });
+
+    window.addEventListener("hashchange", routeFromHash);
+
+    routeFromHash();
+    highlightTopbars();
+
+    refreshAdminState();
+
+    if (sb) {
+      sb.auth.onAuthStateChange(() => setTimeout(refreshAdminState, 0));
+    }
   }
 
   // ==========================================
@@ -2426,6 +3427,6 @@
 
   refreshHeader();
   loadPublicSettings();
-  initSidebar();
+  initYfcNavigation();
 
 })();
