@@ -126,6 +126,10 @@
 
       name,
 
+      // The "name" is the internal key (never changes, orders use it).
+      // "displayName" is what visitors see and can be edited by the admin.
+      displayName: String(saved.displayName || "").trim() || name,
+
       image: saved.image || defaults.image || "",
 
       enabled: saved.enabled !== false,
@@ -756,7 +760,7 @@
     $("botDetailsExtra").innerHTML = `
       ${
         details.image
-          ? `<img class="bot-detail-image" src="${esc(details.image)}" alt="${esc(name)}">`
+          ? `<img class="bot-detail-image" src="${esc(details.image)}" alt="${esc(details.displayName)}">`
           : ""
       }
 
@@ -803,7 +807,8 @@
         selectedBot = button.dataset.bot;
 
         if ($("botModalTitle")) {
-          $("botModalTitle").textContent = selectedBot;
+          $("botModalTitle").textContent =
+            getBotDetails(selectedBot).displayName;
         }
 
         renderBotDetails(selectedBot);
@@ -1077,7 +1082,7 @@
           ${available.map(bot => `
             <option value="${esc(bot)}"
               ${bot === selectedBot ? "selected" : ""}>
-              ${esc(bot)}
+              ${esc(bots[bot]?.displayName || bot)}
             </option>
           `).join("")}
         </select>
@@ -1147,7 +1152,7 @@
       const customerName = $("customerName").value.trim();
       const customerGmail = $("customerGmail").value.trim();
       const customerPhone = $("customerPhone").value.trim();
-      const bot = $("orderBot").value;
+      const bot = $("orderBot").selectedOptions[0].textContent.trim();
       const additional = $("orderDetails").value.trim();
 
       const details = [
@@ -1181,7 +1186,7 @@
 
       toast("Bot request submitted successfully.");
 
-      selectedBot = bot;
+      selectedBot = $("orderBot").value;
       activeTab = "orders";
 
       await renderApp();
@@ -1716,7 +1721,7 @@
               <input type="checkbox" data-bot-enabled="${esc(n)}"
                 ${bots[n]?.enabled !== false ? "checked" : ""}
                 style="display:inline;width:auto">
-              ${esc(n)} available
+              ${esc(bots[n]?.displayName || n)} available
             </label>
           `).join("")}
         </div>
@@ -1954,7 +1959,7 @@
 
         return `
           <div class="yfc-bot-editor">
-            <h3>${esc(name)}</h3>
+            <h3>${esc(details.displayName)}</h3>
 
             <div class="yfc-image-row">
               ${
@@ -1971,9 +1976,13 @@
             </div>
 
             <form data-bot-form="${esc(name)}">
+              <label>Bot name (shown on website)</label>
+              <input name="displayName" required maxlength="60"
+                value="${esc(details.displayName)}">
+
               ${botFormFields(details)}
               <button class="btn btn-primary" type="submit">
-                Save ${esc(name)}
+                Save ${esc(details.displayName)}
               </button>
             </form>
           </div>
@@ -2025,6 +2034,17 @@
       return;
     }
 
+    const displayName = String(
+      new FormData(form).get("displayName") || ""
+    ).trim();
+
+    if (!displayName) {
+      toast("Please enter a bot name.");
+      return;
+    }
+
+    result.data.displayName = displayName;
+
     try {
       const settings = await getWebsiteSettings();
       const currentBots = settings.bots || {};
@@ -2038,7 +2058,8 @@
         }
       });
 
-      toast(botName + " details saved successfully.");
+      toast(displayName + " details saved successfully.");
+      await renderBotManager();
     } catch (error) {
       toast("Could not save bot details: " + error.message);
     }
@@ -2113,7 +2134,7 @@
 
       await saveBotsToSettings({
         ...currentBots,
-        [name]: { enabled: true, image, ...result.data }
+        [name]: { enabled: true, image, displayName: name, ...result.data }
       });
 
       toast(name + " added successfully.");
@@ -2125,7 +2146,7 @@
   }
 
   // ==========================================
-  // PUBLIC BOT CARDS (new bots + images)
+  // PUBLIC BOT CARDS (new bots + images + names)
   // ==========================================
 
   function renderPublicBotCards() {
@@ -2152,15 +2173,37 @@
           <button class="btn btn-primary" type="button">View details</button>
         `;
 
-        card.querySelector(".bot-card-title").textContent = name;
+        card.querySelector(".bot-card-title").textContent = details.displayName;
         card.querySelector("button").dataset.bot = name;
 
         container.appendChild(card);
       }
 
+      // ----- Update the name on the built-in (hard-coded) cards -----
+      const staticTitle = card.querySelector(".bot-info h3");
+      const artTitle = card.querySelector(".art-title");
+
+      if (artTitle && !artTitle.dataset.orig) {
+        artTitle.dataset.orig = artTitle.innerHTML;
+      }
+
+      if (staticTitle) {
+        staticTitle.textContent = details.displayName;
+      }
+
+      if (artTitle) {
+        if (details.displayName !== name) {
+          artTitle.textContent = details.displayName;
+        } else {
+          artTitle.innerHTML = artTitle.dataset.orig;
+        }
+      }
+
       const isDynamic = !!card.querySelector(".bot-card-title");
 
       if (isDynamic) {
+        card.querySelector(".bot-card-title").textContent = details.displayName;
+
         card.querySelector(".bot-card-desc").textContent =
           (details.description || "").slice(0, 150);
 
@@ -2181,7 +2224,7 @@
         }
 
         img.src = details.image;
-        img.alt = name;
+        img.alt = details.displayName;
         img.loading = "lazy";
       }
     });
@@ -2380,12 +2423,16 @@
 
   function getSectionItems(key) {
     if (key === "bots") {
-      return getBotNames().map(name => ({
-        ...normalizeItem(getBotDetails(name)),
-        id: name,
-        title: name,
-        isDefault: !!BOT_DEFAULTS[name]
-      }));
+      return getBotNames().map(name => {
+        const details = getBotDetails(name);
+
+        return {
+          ...normalizeItem(details),
+          id: name,
+          title: details.displayName,
+          isDefault: !!BOT_DEFAULTS[name]
+        };
+      });
     }
 
     return Object.entries(savedPages[key]?.items || {})
@@ -2760,17 +2807,11 @@
 
   function itemFormFields(key, item, isNew) {
     const full = !!SECTIONS[key].sellable;
-    const lockName = key === "bots" && !isNew;
 
     return `
       <label>Name</label>
       <input type="text" name="title" required maxlength="80"
-        value="${esc(item.title || "")}" ${lockName ? "readonly" : ""}>
-      ${
-        lockName
-          ? '<p class="yfc-help">A bot name cannot be changed because orders use it.</p>'
-          : ""
-      }
+        value="${esc(item.title || "")}">
 
       <label>Image</label>
       ${
@@ -2958,6 +2999,10 @@
         }
 
         if (key === "bots") {
+          // The internal key stays the same (orders use it);
+          // only the name shown on the website changes.
+          patch.displayName = result.title;
+
           await saveSectionItem("bots", isNew ? result.title : id, patch);
         } else {
           const itemId = isNew ? "i" + Date.now().toString(36) : id;
