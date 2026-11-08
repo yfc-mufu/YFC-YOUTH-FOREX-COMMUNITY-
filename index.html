@@ -1,64 +1,766 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
   <meta name="description" content="YFC — Youth Forex Community. Automated trading tools, MT5 bots and trader support.">
+
   <title>YFC — Youth Forex Community</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+
   <link rel="icon" type="image/webp" href="assets/yfc-brand-art.webp">
   <link rel="stylesheet" href="styles.css">
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
+
 <body>
+
+<!-- ================= HEADER ================= -->
+
 <header class="topbar">
-  <a class="brand" href="#"><span class="brand-mark">YFC</span><span>YFC<small>YOUTH FOREX COMMUNITY</small></span></a>
-  <button class="menu-toggle" id="menuToggle" aria-label="Open menu">☰</button>
-  <nav id="nav"><a href="#bots">Bots</a><a href="#about">About</a><a href="#contact">Contact</a><button class="btn btn-ghost" id="loginOpen">Sign in</button><button class="btn btn-primary" id="signupOpen">Get started ↗</button></nav>
+
+  <a class="brand" href="#">
+    <span class="brand-mark">YFC</span>
+    <span>
+      YFC
+      <small>YOUTH FOREX COMMUNITY</small>
+    </span>
+  </a>
+
+  <button
+    class="menu-toggle"
+    id="menuToggle"
+    type="button"
+    aria-label="Open menu"
+    aria-expanded="false">
+    ☰
+  </button>
+
+  <nav id="nav">
+
+    <a href="#bots">Bots</a>
+    <a href="#about">About</a>
+    <a href="#contact">Contact</a>
+
+    <!-- Logged-out navigation -->
+    <div id="guestNav">
+      <button class="btn btn-ghost" id="loginOpen" type="button">
+        Sign in
+      </button>
+
+      <button class="btn btn-primary" id="signupOpen" type="button">
+        Get started ↗
+      </button>
+    </div>
+
+    <!-- Logged-in user profile -->
+    <div id="profileArea" hidden>
+
+      <button
+        id="dashboardOpen"
+        class="profile-button"
+        type="button">
+
+        <img
+          id="profileAvatar"
+          src=""
+          alt="Profile picture"
+          hidden>
+
+        <span id="profileInitials">YFC</span>
+
+        <span class="profile-user-info">
+          <strong id="profileName">Member</strong>
+          <small id="profileEmail"></small>
+        </span>
+
+      </button>
+
+    </div>
+
+  </nav>
+
 </header>
 
+
+<!-- ================= MAIN CONTENT ================= -->
+
 <main>
-<section class="hero wrap">
-  <div class="hero-copy">
-    <div class="eyebrow"><span class="pulse"></span> AUTOMATED TRADING SOLUTIONS</div>
-    <h1>TRADE SMART.<br><span>GROW WITH YFC.</span></h1>
-    <p class="lead">Tools for disciplined traders. Explore our MT5 trading bots, manage your orders and get support from the YFC community.</p>
-    <div class="hero-actions"><a class="btn btn-primary" href="#bots">Explore bots <span>↗</span></a><a class="btn btn-ghost" href="#about">Discover YFC</a></div>
-    <div class="hero-meta"><span>● MT5 TOOLS</span><span>● CUSTOMER SUPPORT</span><span>● SECURE ORDER RECORDS</span></div>
-  </div>
-  <div class="hero-visual brand-art-panel">
-    <img src="assets/yfc-brand-art.webp" alt="YFC Youth Forex Community neon green brand artwork" loading="eager">
-    <div class="brand-art-caption"><span class="pulse"></span> YFC / YOUTH FOREX COMMUNITY <b>LEARN · TRADE · GROW</b></div>
-  </div>
-</section>
 
-<section class="trust-strip"><div class="wrap strip-inner"><span>BUILT FOR TRADERS</span><span>MT5 COMPATIBLE TOOLS</span><span>ORDER TRACKING</span><span>COMMUNITY SUPPORT</span></div></section>
+  <!-- HERO SECTION -->
 
-<section class="section wrap" id="bots">
-  <div class="section-head"><div><div class="eyebrow">THE YFC COLLECTION</div><h2>Trading tools.<br><span>Clear choices.</span></h2></div><p>Explore our current bot lineup. Product specifications, pricing and availability are managed by the YFC team.</p></div>
-  <div class="bot-grid">
-    <article class="bot-card">
-      <div class="bot-art art-green"><div class="orb"></div><span class="art-tag">01 / MT5 EXPERT ADVISOR</span><div class="art-title">MUFU<br>BOT<span>®</span></div><div class="art-lines"></div></div>
-      <div class="bot-info"><div class="card-row"><span class="status" id="mufuStatus">CHECK AVAILABILITY</span><span class="muted">YFC / 001</span></div><h3>MUFU BOT</h3><p>Automated trading tool for MetaTrader 5. Review the strategy details and setup requirements before purchasing.</p><div class="bot-bottom"><span class="price" id="mufuPrice">Contact for price</span><button class="text-btn" data-bot="MUFU BOT">View details ↗</button></div></div>
-    </article>
-    <article class="bot-card">
-      <div class="bot-art art-silver"><div class="orb"></div><span class="art-tag">02 / MT5 EXPERT ADVISOR</span><div class="art-title">YFC<br>GRID<span>BOT</span></div><div class="art-lines"></div></div>
-      <div class="bot-info"><div class="card-row"><span class="status" id="gridStatus">CHECK AVAILABILITY</span><span class="muted">YFC / 002</span></div><h3>YFC GRID BOT</h3><p>Grid-style MT5 automation. Read the risk profile, broker requirements and configuration information before use.</p><div class="bot-bottom"><span class="price" id="gridPrice">Contact for price</span><button class="text-btn" data-bot="YFC GRID BOT">View details ↗</button></div></div>
-    </article>
-  </div>
-</section>
+  <section class="hero wrap">
 
-<section class="feature-band" id="about"><div class="wrap feature-inner"><div><div class="eyebrow">MORE THAN A BOT STORE</div><h2>Your tools.<br><span>Your account.</span></h2><p>Use your YFC account to submit orders, upload payment proof, follow order status and contact support from one place.</p><button class="btn btn-primary" id="dashboardOpen">Open client dashboard ↗</button></div><div class="feature-list"><div><b>01</b><span><strong>Simple ordering</strong><small>Choose a bot and submit an order request.</small></span><i>↗</i></div><div><b>02</b><span><strong>Payment review</strong><small>Upload proof for manual verification.</small></span><i>↗</i></div><div><b>03</b><span><strong>Human support</strong><small>Open a ticket and track replies/status.</small></span><i>↗</i></div></div></div></section>
+    <div class="hero-copy">
 
-<section class="section wrap contact-section" id="contact"><div><div class="eyebrow">LET'S TALK</div><h2>Need a hand?<br><span>Talk to YFC.</span></h2><p>For bot information, onboarding and order assistance, reach out through your preferred channel.</p></div><div class="contact-card"><div class="contact-line"><span>WHATSAPP</span><a id="waLink" href="#" target="_blank" rel="noopener">Add WhatsApp number ↗</a></div><div class="contact-line"><span>DISCORD</span><a id="discordLink" href="#" target="_blank" rel="noopener">Add Discord invite ↗</a></div><div class="contact-line"><span>INSTAGRAM</span><a id="instagramLink" href="#" target="_blank" rel="noopener">Add Instagram ↗</a></div><div class="contact-line"><span>EMAIL</span><a id="emailLink" href="mailto:">Add support email ↗</a></div></div></section>
+      <div class="eyebrow">
+        <span class="pulse"></span>
+        AUTOMATED TRADING SOLUTIONS
+      </div>
+
+      <h1>
+        TRADE SMART.<br>
+        <span>GROW WITH YFC.</span>
+      </h1>
+
+      <p class="lead">
+        Tools for disciplined traders. Explore our MT5 trading bots,
+        manage your orders and get support from the YFC community.
+      </p>
+
+      <div class="hero-actions">
+
+        <a class="btn btn-primary" href="#bots">
+          Explore bots <span>↗</span>
+        </a>
+
+        <a class="btn btn-ghost" href="#about">
+          Discover YFC
+        </a>
+
+      </div>
+
+      <div class="hero-meta">
+        <span>● MT5 TOOLS</span>
+        <span>● CUSTOMER SUPPORT</span>
+        <span>● SECURE ORDER RECORDS</span>
+      </div>
+
+    </div>
+
+    <div class="hero-visual brand-art-panel">
+
+      <img
+        src="assets/yfc-brand-art.webp"
+        alt="YFC Youth Forex Community"
+        loading="eager">
+
+      <div class="brand-art-caption">
+        <span class="pulse"></span>
+        YFC / YOUTH FOREX COMMUNITY
+        <b>LEARN · TRADE · GROW</b>
+      </div>
+
+    </div>
+
+  </section>
+
+
+  <!-- TRUST STRIP -->
+
+  <section class="trust-strip">
+
+    <div class="wrap strip-inner">
+      <span>BUILT FOR TRADERS</span>
+      <span>MT5 COMPATIBLE TOOLS</span>
+      <span>ORDER TRACKING</span>
+      <span>COMMUNITY SUPPORT</span>
+    </div>
+
+  </section>
+
+
+  <!-- ================= BOT COLLECTION ================= -->
+
+  <section class="section wrap" id="bots">
+
+    <div class="section-head">
+
+      <div>
+        <div class="eyebrow">THE YFC COLLECTION</div>
+
+        <h2>
+          Trading tools.<br>
+          <span>Clear choices.</span>
+        </h2>
+      </div>
+
+      <p>
+        Explore our current bot lineup. Review product specifications,
+        pricing, availability and risk information before purchasing.
+      </p>
+
+    </div>
+
+
+    <div class="bot-grid">
+
+      <!-- MUFU BOT -->
+
+      <article class="bot-card">
+
+        <div class="bot-art art-green">
+
+          <div class="orb"></div>
+
+          <span class="art-tag">
+            01 / MT5 EXPERT ADVISOR
+          </span>
+
+          <div class="art-title">
+            MUFU<br>
+            BOT<span>®</span>
+          </div>
+
+          <div class="art-lines"></div>
+
+        </div>
+
+        <div class="bot-info">
+
+          <div class="card-row">
+
+            <span class="status" id="mufuStatus">
+              CHECK AVAILABILITY
+            </span>
+
+            <span class="muted">YFC / 001</span>
+
+          </div>
+
+          <h3>MUFU BOT</h3>
+
+          <p>
+            Automated trading tool for MetaTrader 5.
+            Review the strategy details, requirements and risk settings.
+          </p>
+
+          <div class="bot-bottom">
+
+            <span class="price" id="mufuPrice">
+              Contact for price
+            </span>
+
+            <button
+              class="text-btn"
+              type="button"
+              data-bot="MUFU BOT">
+              View details ↗
+            </button>
+
+          </div>
+
+        </div>
+
+      </article>
+
+
+      <!-- YFC GRID BOT -->
+
+      <article class="bot-card">
+
+        <div class="bot-art art-silver">
+
+          <div class="orb"></div>
+
+          <span class="art-tag">
+            02 / MT5 EXPERT ADVISOR
+          </span>
+
+          <div class="art-title">
+            YFC<br>
+            GRID<span>BOT</span>
+          </div>
+
+          <div class="art-lines"></div>
+
+        </div>
+
+        <div class="bot-info">
+
+          <div class="card-row">
+
+            <span class="status" id="gridStatus">
+              CHECK AVAILABILITY
+            </span>
+
+            <span class="muted">YFC / 002</span>
+
+          </div>
+
+          <h3>YFC GRID BOT</h3>
+
+          <p>
+            Grid-style MT5 automation. Review the grid configuration,
+            broker requirements and risk profile before use.
+          </p>
+
+          <div class="bot-bottom">
+
+            <span class="price" id="gridPrice">
+              Contact for price
+            </span>
+
+            <button
+              class="text-btn"
+              type="button"
+              data-bot="YFC GRID BOT">
+              View details ↗
+            </button>
+
+          </div>
+
+        </div>
+
+      </article>
+
+    </div>
+
+  </section>
+
+
+  <!-- ================= ABOUT / DASHBOARD ================= -->
+
+  <section class="feature-band" id="about">
+
+    <div class="wrap feature-inner">
+
+      <div>
+
+        <div class="eyebrow">MORE THAN A BOT STORE</div>
+
+        <h2>
+          Your tools.<br>
+          <span>Your account.</span>
+        </h2>
+
+        <p>
+          Use your YFC account to submit orders, upload payment proof,
+          follow order status and contact support from one place.
+        </p>
+
+        <button
+          class="btn btn-primary"
+          id="dashboardOpen"
+          type="button">
+          Open client dashboard ↗
+        </button>
+
+      </div>
+
+
+      <div class="feature-list">
+
+        <div>
+          <b>01</b>
+          <span>
+            <strong>Simple ordering</strong>
+            <small>Choose a bot and submit an order request.</small>
+          </span>
+          <i>↗</i>
+        </div>
+
+        <div>
+          <b>02</b>
+          <span>
+            <strong>Payment review</strong>
+            <small>Upload proof for manual verification.</small>
+          </span>
+          <i>↗</i>
+        </div>
+
+        <div>
+          <b>03</b>
+          <span>
+            <strong>Human support</strong>
+            <small>Open a ticket and track replies/status.</small>
+          </span>
+          <i>↗</i>
+        </div>
+
+      </div>
+
+    </div>
+
+  </section>
+
+
+  <!-- ================= CONTACT ================= -->
+
+  <section class="section wrap contact-section" id="contact">
+
+    <div>
+
+      <div class="eyebrow">LET'S TALK</div>
+
+      <h2>
+        Need a hand?<br>
+        <span>Talk to YFC.</span>
+      </h2>
+
+      <p>
+        For bot information, onboarding and order assistance,
+        reach out through your preferred channel.
+      </p>
+
+    </div>
+
+
+    <div class="contact-card">
+
+      <div class="contact-line">
+        <span>WHATSAPP</span>
+        <a id="waLink" href="#" target="_blank" rel="noopener">
+          Add WhatsApp number ↗
+        </a>
+      </div>
+
+      <div class="contact-line">
+        <span>DISCORD</span>
+        <a id="discordLink" href="#" target="_blank" rel="noopener">
+          Add Discord invite ↗
+        </a>
+      </div>
+
+      <div class="contact-line">
+        <span>INSTAGRAM</span>
+        <a id="instagramLink" href="#" target="_blank" rel="noopener">
+          Add Instagram ↗
+        </a>
+      </div>
+
+      <div class="contact-line">
+        <span>EMAIL</span>
+        <a id="emailLink" href="mailto:">
+          Add support email ↗
+        </a>
+      </div>
+
+    </div>
+
+  </section>
+
 </main>
-<footer><div class="wrap footer-inner"><a class="brand" href="#"><span class="brand-mark">YFC</span><span>YFC<small>YOUTH FOREX COMMUNITY</small></span></a><span>© <span id="year"></span> YFC. All rights reserved.</span><span>Trading involves substantial risk.</span></div></footer>
 
-<div class="modal" id="authModal"><div class="modal-box"><button class="modal-close" data-close>×</button><div class="eyebrow">YFC MEMBER ACCESS</div><h2 id="authTitle">Welcome back.</h2><form id="authForm"><label>Email<input type="email" id="authEmail" required autocomplete="email"></label><label>Password<input type="password" id="authPassword" required minlength="8" autocomplete="current-password"></label><button class="btn btn-primary full" id="authSubmit">Sign in</button></form><p class="form-note" id="authSwitch">New to YFC? <button class="inline-btn" id="switchAuth">Create account</button></p><p class="notice" id="authNotice"></p></div></div>
 
-<div class="modal" id="botModal"><div class="modal-box"><button class="modal-close" data-close>×</button><div class="eyebrow">YFC BOT DETAILS</div><h2 id="botModalTitle">Bot</h2><p id="botModalText"></p><div class="notice">Automated trading carries risk. Results are not guaranteed. Confirm compatibility and risk settings before purchase.</div><button class="btn btn-primary full" id="orderBotBtn">Request this bot ↗</button></div></div>
+<!-- ================= FOOTER ================= -->
 
-<div class="modal" id="appModal"><div class="modal-box wide"><button class="modal-close" data-close>×</button><div class="app-header"><div><div class="eyebrow">YFC MEMBER AREA</div><h2 id="appTitle">Your dashboard</h2></div><button class="btn btn-ghost" id="signOut">Sign out</button></div><div id="appContent"><p>Sign in to access your dashboard.</p></div></div></div>
-<div class="toast" id="toast"></div>
-<script src="config.js"></script><script src="app.js"></script>
-</body></html>
+<footer>
+
+  <div class="wrap footer-inner">
+
+    <a class="brand" href="#">
+      <span class="brand-mark">YFC</span>
+      <span>
+        YFC
+        <small>YOUTH FOREX COMMUNITY</small>
+      </span>
+    </a>
+
+    <span>
+      © <span id="year"></span> YFC. All rights reserved.
+    </span>
+
+    <span>Trading involves substantial risk.</span>
+
+  </div>
+
+</footer>
+
+
+<!-- ================= LOGIN / SIGNUP MODAL ================= -->
+
+<div class="modal" id="authModal">
+
+  <div class="modal-box">
+
+    <button
+      class="modal-close"
+      type="button"
+      data-close
+      aria-label="Close">
+      ×
+    </button>
+
+    <div class="eyebrow">YFC MEMBER ACCESS</div>
+
+    <h2 id="authTitle">Welcome back.</h2>
+
+
+    <form id="authForm">
+
+      <!-- Signup-only fields -->
+
+      <div id="signupFields" hidden>
+
+        <label>
+          First Name
+
+          <input
+            type="text"
+            id="firstName"
+            name="firstName"
+            autocomplete="given-name"
+            placeholder="Enter your first name">
+        </label>
+
+        <label>
+          Last Name
+
+          <input
+            type="text"
+            id="lastName"
+            name="lastName"
+            autocomplete="family-name"
+            placeholder="Enter your last name">
+        </label>
+
+        <label>
+          Profile Picture (Optional)
+
+          <input
+            type="file"
+            id="profilePicture"
+            name="profilePicture"
+            accept="image/png,image/jpeg,image/webp">
+        </label>
+
+        <small class="form-note">
+          You can upload a JPG, PNG or WebP profile picture.
+        </small>
+
+      </div>
+
+
+      <!-- Email -->
+
+      <label>
+        Email
+
+        <input
+          type="email"
+          id="authEmail"
+          name="email"
+          required
+          autocomplete="email"
+          placeholder="Enter your email">
+      </label>
+
+
+      <!-- Password -->
+
+      <label>
+        Password
+
+        <input
+          type="password"
+          id="authPassword"
+          name="password"
+          required
+          minlength="8"
+          autocomplete="current-password"
+          placeholder="Enter your password">
+      </label>
+
+
+      <!-- Signup-only password confirmation -->
+
+      <div id="confirmPasswordField" hidden>
+
+        <label>
+          Confirm Password
+
+          <input
+            type="password"
+            id="confirmPassword"
+            name="confirmPassword"
+            minlength="8"
+            autocomplete="new-password"
+            placeholder="Confirm your password">
+        </label>
+
+      </div>
+
+
+      <button
+        class="btn btn-primary full"
+        id="authSubmit"
+        type="submit">
+        Sign in
+      </button>
+
+    </form>
+
+
+    <p class="form-note" id="authSwitch">
+
+      New to YFC?
+
+      <button
+        class="inline-btn"
+        id="switchAuth"
+        type="button">
+        Create account
+      </button>
+
+    </p>
+
+    <p class="notice" id="authNotice" role="status"></p>
+
+  </div>
+
+</div>
+
+
+<!-- ================= BOT DETAILS MODAL ================= -->
+
+<div class="modal" id="botModal">
+
+  <div class="modal-box wide">
+
+    <button
+      class="modal-close"
+      type="button"
+      data-close
+      aria-label="Close">
+      ×
+    </button>
+
+    <div class="eyebrow">YFC BOT DETAILS</div>
+
+    <h2 id="botModalTitle">Bot Details</h2>
+
+    <p id="botModalText"></p>
+
+
+    <div class="bot-detail-content">
+
+      <div class="detail-section">
+
+        <h3>How It Works</h3>
+
+        <p id="botHowItWorks">
+          Bot strategy information will be provided here.
+        </p>
+
+      </div>
+
+
+      <div class="detail-section">
+
+        <h3>Platform Compatibility</h3>
+
+        <p id="botPlatform">
+          MetaTrader 5 (MT5)
+        </p>
+
+      </div>
+
+
+      <div class="detail-section">
+
+        <h3>Demonstration Video</h3>
+
+        <div id="botDemoVideo">
+          <p>Demo video will be available here.</p>
+        </div>
+
+      </div>
+
+
+      <div class="detail-section">
+
+        <h3>Installation Tutorial</h3>
+
+        <div id="botTutorialVideo">
+          <p>Installation tutorial will be available here.</p>
+        </div>
+
+      </div>
+
+
+      <div class="detail-section">
+
+        <h3>Risk Disclaimer</h3>
+
+        <p>
+          Automated trading involves substantial financial risk.
+          Past performance does not guarantee future results.
+          You may lose some or all of your trading capital.
+          Always understand the strategy and test it before using
+          it on a live account.
+        </p>
+
+      </div>
+
+    </div>
+
+
+    <div class="notice">
+      Confirm compatibility, pricing and risk settings before purchase.
+    </div>
+
+    <button
+      class="btn btn-primary full"
+      id="orderBotBtn"
+      type="button">
+      Request this bot ↗
+    </button>
+
+  </div>
+
+</div>
+
+
+<!-- ================= CLIENT DASHBOARD ================= -->
+
+<div class="modal" id="appModal">
+
+  <div class="modal-box wide">
+
+    <button
+      class="modal-close"
+      type="button"
+      data-close
+      aria-label="Close">
+      ×
+    </button>
+
+    <div class="app-header">
+
+      <div>
+        <div class="eyebrow">YFC MEMBER AREA</div>
+        <h2 id="appTitle">Your dashboard</h2>
+      </div>
+
+      <button
+        class="btn btn-ghost"
+        id="signOut"
+        type="button">
+        Sign out
+      </button>
+
+    </div>
+
+    <div id="appContent">
+      <p>Sign in to access your dashboard.</p>
+    </div>
+
+  </div>
+
+</div>
+
+
+<!-- ================= NOTIFICATIONS ================= -->
+
+<div
+  class="toast"
+  id="toast"
+  role="status"
+  aria-live="polite">
+</div>
+
+
+<!-- ================= SCRIPTS ================= -->
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>
