@@ -39,6 +39,9 @@
   let publicSettings = {};
   let savedPages = {};
   let settingsLoaded = false;
+  let activeSale = null;          // { id, percent, message } or null
+  let saleBarSig = "";
+  let orderPriceRefresh = null;   // set while the "New order" form is open
 
   const $ = id => document.getElementById(id);
   const $$ = selector => [...document.querySelectorAll(selector)];
@@ -155,15 +158,10 @@
     const mufu = getBotDetails("MUFU BOT");
     const grid = getBotDetails("YFC GRID BOT");
 
-    if ($("mufuPrice")) {
-      $("mufuPrice").textContent =
-        mufu.price || "Contact for price";
-    }
-
-    if ($("gridPrice")) {
-      $("gridPrice").textContent =
-        grid.price || "Contact for price";
-    }
+    // Prices go through priceHtml(), so an active sale shows
+    // "15% OFF  old price  new price" automatically.
+    setPriceEl($("mufuPrice"), mufu.price);
+    setPriceEl($("gridPrice"), grid.price);
   }
   
   // ==========================================
@@ -243,6 +241,549 @@
       .slice(0, 2)
       .map(part => part[0].toUpperCase())
       .join("") || "Y";
+  }
+
+  // ==========================================
+  // SALE SYSTEM
+  // - scrolling sale bar at the top of the website
+  // - automatic "15% OFF  old price  new price" everywhere a price shows
+  // - "Add a sale" / "Manage sale" panel, visible to admins only
+  // Needs the yfc_sales table (run sale-setup.sql once in Supabase).
+  // ==========================================
+
+  // ---- SALE PRICE HELPERS START ----
+
+  // Splits a price text like "$1,200.50" into prefix / number / suffix.
+  function parseSalePrice(text) {
+    const m = /^([^\d]*?)(\d[\d,]*(?:\.\d+)?)([\s\S]*)$/.exec(String(text || "").trim());
+
+    if (!m) return null;
+
+    const value = parseFloat(m[2].replace(/,/g, ""));
+
+    if (!isFinite(value) || value <= 0) return null;
+
+    return { prefix: m[1], numText: m[2], suffix: m[3], value };
+  }
+
+  // Writes a number back in the same style as the original price text.
+  function formatSalePrice(parsed, value) {
+    const origDecimals = (parsed.numText.split(".")[1] || "").length;
+    const whole = Math.abs(value - Math.round(value)) < 0.005;
+    const decimals = whole ? origDecimals : Math.max(origDecimals, 2);
+
+    let out = value.toFixed(decimals);
+
+    if (parsed.numText.includes(",")) {
+      const parts = out.split(".");
+      parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+      out = parts.join(".");
+    }
+
+    return parsed.prefix + out + parsed.suffix;
+  }
+
+  // Returns the sale price details, or null when there is no sale
+  // or the price is not a number (for example "Contact us").
+  function salePricing(priceText) {
+    const text = String(priceText || "").trim();
+
+    if (!activeSale || !text) return null;
+
+    const parsed = parseSalePrice(text);
+
+    if (!parsed) return null;
+
+    const finalValue =
+      Math.round(parsed.value * (100 - activeSale.percent)) / 100;
+
+    return {
+      percent: activeSale.percent,
+      listText: text,
+      finalValue,
+      finalText: formatSalePrice(parsed, finalValue)
+    };
+  }
+
+  // HTML for a price: normal text, or "15% OFF  ~~old~~  new" during a sale.
+  function priceHtml(priceText) {
+    const text = String(priceText || "").trim();
+
+    if (!text) return "";
+
+    const pricing = salePricing(text);
+
+    if (!pricing) return esc(text);
+
+    return `
+      <span class="yfc-sale-wrap">
+        <span class="yfc-sale-badge">${pricing.percent}% OFF</span>
+        <del class="yfc-sale-old">${esc(text)}</del>
+        <strong class="yfc-sale-new">${esc(pricing.finalText)}</strong>
+      </span>
+    `;
+  }
+
+  function setPriceEl(element, priceText) {
+    if (!element) return;
+
+    element.innerHTML = priceHtml(priceText) || "Contact for price";
+  }
+
+  // ---- SALE PRICE HELPERS END ----
+
+  let saleStylesAdded = false;
+  let saleResizeObs = null;
+  let saleResizeTimer = null;
+
+  function injectSaleStyles() {
+    if (saleStylesAdded) return;
+
+    saleStylesAdded = true;
+
+    const css = document.createElement("style");
+
+    css.id = "yfc-sale-styles";
+
+    css.textContent = `
+      /* ---- top bar ---- */
+      .yfc-sale-bar {
+        position:fixed; top:0; left:0; right:0; z-index:10040;
+        overflow:hidden; white-space:nowrap;
+        background:linear-gradient(90deg,#020a04,#07240b 50%,#020a04);
+        border-bottom:1px solid rgba(57,255,20,.4);
+        box-shadow:0 0 24px rgba(57,255,20,.15);
+      }
+
+      .yfc-sale-track {
+        display:flex; width:max-content;
+        animation:yfcSaleScroll 28s linear infinite;
+      }
+
+      .yfc-sale-bar:hover .yfc-sale-track { animation-play-state:paused; }
+
+      .yfc-sale-group { display:flex; flex-shrink:0; }
+
+      .yfc-sale-item {
+        display:inline-flex; align-items:center; gap:12px;
+        padding:9px 28px;
+        font-family:"Space Grotesk",system-ui,sans-serif;
+        font-weight:700; font-size:13px;
+        letter-spacing:.14em; text-transform:uppercase;
+        color:#39ff14; text-shadow:0 0 10px rgba(57,255,20,.65);
+      }
+
+      .yfc-sale-dot {
+        width:8px; height:8px; border-radius:50%;
+        background:#39ff14; box-shadow:0 0 10px #39ff14;
+        animation:yfcSalePulse 1.4s ease-in-out infinite;
+      }
+
+      .yfc-sale-tag {
+        padding:2px 9px; border-radius:999px;
+        background:#39ff14; color:#021004;
+        text-shadow:none; letter-spacing:.08em;
+      }
+
+      .yfc-sale-sep {
+        color:#ff4d6d; text-shadow:0 0 8px rgba(255,77,109,.7);
+      }
+
+      @keyframes yfcSaleScroll {
+        from { transform:translateX(0); }
+        to   { transform:translateX(-50%); }
+      }
+
+      @keyframes yfcSalePulse {
+        0%,100% { opacity:1; transform:scale(1); }
+        50%     { opacity:.35; transform:scale(.7); }
+      }
+
+      @media (prefers-reduced-motion:reduce) {
+        .yfc-sale-track { animation:none; width:100%; justify-content:center; }
+        .yfc-sale-group + .yfc-sale-group { display:none; }
+      }
+
+      /* ---- keep the rest of the website below the bar ---- */
+      body.yfc-has-sale { padding-top:var(--yfc-sale-h,0px); }
+      body.yfc-has-sale .yfc-pageview { top:var(--yfc-sale-h,0px); }
+      body.yfc-has-sale .yfc-sidebar,
+      body.yfc-has-sale .yfc-side-overlay { top:var(--yfc-sale-h,0px); }
+
+      /* ---- prices ---- */
+      .yfc-sale-wrap {
+        display:inline-flex; flex-wrap:wrap; align-items:center;
+        gap:6px 10px;
+      }
+
+      .yfc-sale-badge {
+        padding:3px 8px; border-radius:999px;
+        background:#39ff14; color:#021004;
+        font-size:.68em; font-weight:800; letter-spacing:.06em;
+        white-space:nowrap;
+        box-shadow:0 0 12px rgba(57,255,20,.5);
+      }
+
+      .yfc-sale-old {
+        opacity:.65; font-size:.88em;
+        text-decoration:line-through;
+        text-decoration-color:#ff4d6d;
+        text-decoration-thickness:2px;
+      }
+
+      .yfc-sale-new {
+        color:#39ff14; font-weight:800;
+        text-shadow:0 0 12px rgba(57,255,20,.45);
+      }
+
+      /* ---- admin button + panel ---- */
+      .yfc-hbtn.yfc-sale-admin {
+        background:#39ff14; border-color:#39ff14; color:#021004;
+        font-weight:800;
+      }
+
+      .yfc-sale-admin[hidden] { display:none !important; }
+
+      .yfc-sale-live {
+        margin:0 0 6px; padding:10px 14px; border-radius:10px;
+        border:1px solid rgba(57,255,20,.35);
+        background:rgba(57,255,20,.1); color:#39ff14;
+        font-size:13px; overflow-wrap:anywhere;
+      }
+
+      .yfc-price-box {
+        margin:10px 0 0; padding:10px 14px; border-radius:10px;
+        border:1px solid rgba(57,255,20,.25);
+        background:rgba(57,255,20,.05);
+      }
+
+      .yfc-price-box:empty { display:none; }
+    `;
+
+    document.head.appendChild(css);
+  }
+
+  function buildSaleItem() {
+    const item = document.createElement("span");
+
+    item.className = "yfc-sale-item";
+
+    const dot = document.createElement("span");
+    dot.className = "yfc-sale-dot";
+
+    const tag = document.createElement("span");
+    tag.className = "yfc-sale-tag";
+    tag.textContent = "SALE";
+
+    const text = document.createElement("span");
+    text.textContent = activeSale.message;
+
+    const sep = document.createElement("span");
+    sep.className = "yfc-sale-sep";
+    sep.textContent = "✦";
+
+    item.append(dot, tag, text, sep);
+
+    return item;
+  }
+
+  // Pushes the page (and a fixed/sticky site header) below the sale bar.
+  function setSaleOffset() {
+    const bar = $("yfcSaleBar");
+    const height = bar ? bar.offsetHeight : 0;
+
+    document.documentElement.style.setProperty("--yfc-sale-h", height + "px");
+    document.body.classList.toggle("yfc-has-sale", !!bar);
+
+    const header = document.querySelector("header");
+
+    if (!header) return;
+
+    if (bar) {
+      const position = getComputedStyle(header).position;
+
+      if (position === "fixed" || position === "sticky") {
+        header.style.top = height + "px";
+        header.dataset.yfcSaleTop = "1";
+      }
+    } else if (header.dataset.yfcSaleTop) {
+      header.style.top = "";
+      delete header.dataset.yfcSaleTop;
+    }
+  }
+
+  function renderSaleBar() {
+    const existing = $("yfcSaleBar");
+
+    if (!activeSale) {
+      existing?.remove();
+      saleBarSig = "";
+      saleResizeObs?.disconnect();
+      setSaleOffset();
+      return;
+    }
+
+    injectSaleStyles();
+
+    const sig = activeSale.id + "|" + activeSale.percent + "|" + activeSale.message;
+
+    // Unchanged sale: do not rebuild, so the animation keeps running.
+    if (existing && sig === saleBarSig) return;
+
+    saleBarSig = sig;
+    existing?.remove();
+
+    const bar = document.createElement("div");
+
+    bar.id = "yfcSaleBar";
+    bar.className = "yfc-sale-bar";
+    bar.setAttribute("role", "region");
+    bar.setAttribute("aria-label", "Sale announcement");
+
+    const track = document.createElement("div");
+    track.className = "yfc-sale-track";
+
+    const group = document.createElement("div");
+    group.className = "yfc-sale-group";
+
+    track.appendChild(group);
+    bar.appendChild(track);
+    document.body.prepend(bar);
+
+    // Fill one group until it is wider than the screen, then clone it,
+    // so the loop never shows a gap.
+    let count = 0;
+
+    do {
+      group.appendChild(buildSaleItem());
+      count += 1;
+    } while (group.offsetWidth < window.innerWidth + 40 && count < 40);
+
+    const copy = group.cloneNode(true);
+    copy.setAttribute("aria-hidden", "true");
+    track.appendChild(copy);
+
+    track.style.animationDuration =
+      Math.max(14, Math.round(group.offsetWidth / 60)) + "s";
+
+    setSaleOffset();
+
+    if ("ResizeObserver" in window) {
+      saleResizeObs?.disconnect();
+      saleResizeObs = new ResizeObserver(setSaleOffset);
+      saleResizeObs.observe(bar);
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    clearTimeout(saleResizeTimer);
+
+    saleResizeTimer = setTimeout(() => {
+      if (activeSale) {
+        saleBarSig = "";
+        renderSaleBar();
+      }
+    }, 250);
+  });
+
+  // Re-draws every price on the website after a sale starts / stops / changes.
+  function repriceEverything() {
+    if (!settingsLoaded) return;
+
+    applySavedBotSettings(publicSettings);
+    renderPublicBotCards();
+    refreshOpenPage();
+  }
+
+  async function loadSale() {
+    if (!sb) return;
+
+    const { data, error } = await sb
+      .from("yfc_sales")
+      .select("id,percent,message")
+      .eq("active", true)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      console.warn("[YFC sale]", error.message);
+      return;
+    }
+
+    const next = data || null;
+
+    const same =
+      (!next && !activeSale) ||
+      (next && activeSale &&
+        next.id === activeSale.id &&
+        next.percent === activeSale.percent &&
+        next.message === activeSale.message);
+
+    if (same) return;
+
+    activeSale = next;
+
+    renderSaleBar();
+    repriceEverything();
+    updateSaleAdminButtons();
+
+    if (orderPriceRefresh && $("orderPriceBox")) orderPriceRefresh();
+  }
+
+  function saleErrorText(error) {
+    const message = String(error?.message || error || "");
+
+    if (/yfc_sales|relation|schema cache|does not exist/i.test(message)) {
+      return "Database setup missing: run sale-setup.sql in Supabase first.";
+    }
+
+    if (/row-level security|permission|42501/i.test(message)) {
+      return "Only admins can change sales.";
+    }
+
+    return message || "Something went wrong.";
+  }
+
+  function updateSaleAdminButtons() {
+    $$("[data-yfc-sale]").forEach(button => {
+      button.hidden = !isAdmin;
+      button.textContent = activeSale ? "⚡ Manage sale" : "⚡ Add a sale";
+    });
+  }
+
+  function openSalePanel() {
+    if (!isAdmin) {
+      toast("Only admins can manage sales.");
+      return;
+    }
+
+    injectSaleStyles();
+
+    const box = ensureOverlay("yfcSaleEditor");
+
+    box.innerHTML = `
+      <div class="yfc-ov-panel">
+        <button type="button" class="yfc-ov-close" data-ov-close
+          aria-label="Close">✕</button>
+
+        <h2>${activeSale ? "Manage sale" : "Add a sale"}</h2>
+
+        ${
+          activeSale
+            ? `<div class="yfc-sale-live">Live now: ${activeSale.percent}% OFF — “${esc(activeSale.message)}”</div>`
+            : ""
+        }
+
+        <form id="yfcSaleForm">
+          <label>Discount (%)</label>
+          <input type="text" name="percent" inputmode="numeric" maxlength="2"
+            required placeholder="Example: 15"
+            value="${activeSale ? activeSale.percent : ""}">
+
+          <label>Banner message</label>
+          <input type="text" name="message" maxlength="140"
+            placeholder="15% OFF is going on"
+            value="${activeSale ? esc(activeSale.message) : ""}">
+
+          <p class="yfc-help">
+            The bar appears at the top of the website for all visitors, and
+            every bot price updates automatically. Allowed: 1% to 90%.
+          </p>
+
+          <div class="yfc-editor-actions">
+            ${
+              activeSale
+                ? '<button type="button" class="yfc-btn danger" data-stop-sale>Stop sale</button>'
+                : ""
+            }
+            <button type="button" class="yfc-btn" data-ov-close>Close</button>
+            <button type="submit" class="yfc-btn primary">
+              ${activeSale ? "Update sale" : "Start sale"}
+            </button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    box.classList.add("open");
+
+    const form = $("yfcSaleForm");
+    let messageTouched = !!activeSale;
+
+    form.elements.message.addEventListener("input", () => {
+      messageTouched = true;
+    });
+
+    form.elements.percent.addEventListener("input", () => {
+      const digits = form.elements.percent.value.replace(/\D/g, "");
+
+      form.elements.percent.value = digits;
+
+      if (!messageTouched) {
+        form.elements.message.value = digits ? digits + "% OFF is going on" : "";
+      }
+    });
+
+    form.onsubmit = async event => {
+      event.preventDefault();
+
+      const percent = parseInt(form.elements.percent.value.trim(), 10);
+
+      if (!(percent >= 1 && percent <= 90)) {
+        toast("Enter a discount between 1 and 90.");
+        return;
+      }
+
+      const message =
+        form.elements.message.value.trim() || percent + "% OFF is going on";
+
+      const submit = form.querySelector("button[type=submit]");
+      submit.disabled = true;
+
+      try {
+        const user = await currentUser();
+
+        if (!user) throw new Error("Please sign in again.");
+
+        const off = await sb
+          .from("yfc_sales")
+          .update({ active: false })
+          .eq("active", true);
+
+        if (off.error) throw off.error;
+
+        const added = await sb
+          .from("yfc_sales")
+          .insert({ percent, message, active: true, created_by: user.id });
+
+        if (added.error) throw added.error;
+
+        closeOverlay("yfcSaleEditor");
+        await loadSale();
+        toast("Sale is live on the website.");
+      } catch (error) {
+        toast(saleErrorText(error));
+        submit.disabled = false;
+      }
+    };
+
+    box.querySelector("[data-stop-sale]")?.addEventListener("click", async () => {
+      try {
+        const off = await sb
+          .from("yfc_sales")
+          .update({ active: false })
+          .eq("active", true);
+
+        if (off.error) throw off.error;
+
+        closeOverlay("yfcSaleEditor");
+        await loadSale();
+        toast("Sale stopped.");
+      } catch (error) {
+        toast(saleErrorText(error));
+      }
+    });
   }
 
   // ==========================================
@@ -787,7 +1328,7 @@
 
       ${
         details.price
-          ? `<div class="bot-detail-section"><h3>Price</h3><p>${esc(details.price)}</p></div>`
+          ? `<div class="bot-detail-section"><h3>Price</h3><p>${priceHtml(details.price)}</p></div>`
           : ""
       }
 
@@ -1091,6 +1632,20 @@
       return;
     }
 
+    // List price of every product (bots + other sellable pages).
+    const pagePrices = {};
+
+    Object.keys(SECTIONS)
+      .filter(key => key !== "bots" && SECTIONS[key].sellable)
+      .forEach(key => {
+        Object.values(pages[key]?.items || {}).forEach(item => {
+          if (item.title) pagePrices[item.title] = item.price || "";
+        });
+      });
+
+    const listPriceOf = name =>
+      bots[name]?.price || BOT_DEFAULTS[name]?.price || pagePrices[name] || "";
+
     const user = await currentUser();
 
     $("panelBody").innerHTML = `
@@ -1107,6 +1662,8 @@
             </option>
           `).join("")}
         </select>
+
+        <div class="yfc-price-box" id="orderPriceBox"></div>
 
         <label>Your full name</label>
         <input id="customerName"
@@ -1167,6 +1724,36 @@
       }
     };
 
+    // Shows the price (with the sale, if one is running) for the chosen bot.
+    const showOrderPrice = () => {
+      const box = $("orderPriceBox");
+
+      if (!box) return;
+
+      const list = listPriceOf($("orderBot").value);
+
+      if (!list) {
+        box.innerHTML = "";
+        return;
+      }
+
+      const pricing = salePricing(list);
+
+      box.innerHTML = `
+        <b>Price:</b> ${priceHtml(list)}
+        ${
+          pricing
+            ? `<p class="yfc-help">Sale price applies automatically.
+                 Please send exactly <b>${esc(pricing.finalText)}</b>.</p>`
+            : ""
+        }
+      `;
+    };
+
+    orderPriceRefresh = showOrderPrice;
+    $("orderBot").addEventListener("change", showOrderPrice);
+    showOrderPrice();
+
     $("orderForm").onsubmit = async event => {
       event.preventDefault();
 
@@ -1176,12 +1763,25 @@
       const bot = $("orderBot").selectedOptions[0].textContent.trim();
       const additional = $("orderDetails").value.trim();
 
+      // Sale price is worked out again at the moment of ordering.
+      await loadSale();
+
+      const listPrice = listPriceOf($("orderBot").value);
+      const pricing = salePricing(listPrice);
+
       const details = [
         "CUSTOMER NAME: " + customerName,
         "CUSTOMER LOGIN EMAIL: " + (user.email || ""),
         "BOT DELIVERY GMAIL: " + customerGmail,
         "PHONE NUMBER: " + customerPhone,
         "PRODUCT: " + bot,
+        ...(listPrice ? ["LIST PRICE: " + listPrice] : []),
+        ...(pricing
+          ? [
+              "SALE: " + pricing.percent + "% OFF",
+              "PRICE TO PAY: " + pricing.finalText
+            ]
+          : []),
         "PAYMENT CURRENCY: USDT",
         "PAYMENT NETWORK: BEP20",
         "YFC RECEIVING ADDRESS: " + YFC_PAYMENT.address,
@@ -1195,7 +1795,7 @@
           user_id: user.id,
           bot_name: bot,
           details,
-          amount: null,
+          amount: pricing ? pricing.finalValue : null,
           currency: "USD",
           status: "awaiting_quote"
         });
@@ -2308,8 +2908,8 @@
         card.querySelector(".bot-card-desc").textContent =
           (details.description || "").slice(0, 150);
 
-        card.querySelector(".bot-card-price").textContent =
-          details.price || "Contact for price";
+        card.querySelector(".bot-card-price").innerHTML =
+          priceHtml(details.price) || "Contact for price";
 
         card.querySelector(".bot-card-status").textContent =
           details.enabled ? "AVAILABLE" : "CURRENTLY UNAVAILABLE";
@@ -2415,13 +3015,8 @@
           : "AVAILABLE";
     }
 
-    if ($("mufuPrice") && bots["MUFU BOT"]?.price) {
-      $("mufuPrice").textContent = bots["MUFU BOT"].price;
-    }
-
-    if ($("gridPrice") && bots["YFC GRID BOT"]?.price) {
-      $("gridPrice").textContent = bots["YFC GRID BOT"].price;
-    }
+    // (Card prices are already drawn by applySavedBotSettings above,
+    // including any active sale.)
   }
 
   // ==========================================
@@ -2597,6 +3192,7 @@
       isAdmin = false;
     }
 
+    updateSaleAdminButtons();
     refreshOpenPage();
   }
 
@@ -2708,6 +3304,10 @@
         <button type="button" class="yfc-hbtn" data-yfc-orders>
           📦 My Orders
         </button>
+
+        <button type="button" class="yfc-hbtn yfc-sale-admin" data-yfc-sale hidden>
+          ⚡ Add a sale
+        </button>
       </div>
     `;
 
@@ -2725,6 +3325,9 @@
       closeSide();
       showDashboard("orders");
     };
+
+    // Add / manage a sale (this button is only shown to admins)
+    bar.querySelector("[data-yfc-sale]").onclick = openSalePanel;
 
     return bar;
   }
@@ -2786,7 +3389,7 @@
 
         <h3>${esc(item.title)}</h3>
 
-        ${item.price ? `<p class="yfc-price">${esc(item.price)}</p>` : ""}
+        ${item.price ? `<p class="yfc-price">${priceHtml(item.price)}</p>` : ""}
         ${desc ? `<p>${esc(desc)}</p>` : ""}
 
         <div class="yfc-card-actions">
@@ -3177,7 +3780,7 @@
 
         <h2>${esc(item.title)}</h2>
 
-        ${item.price ? `<p class="yfc-price">${esc(item.price)}</p>` : ""}
+        ${item.price ? `<p class="yfc-price">${priceHtml(item.price)}</p>` : ""}
 
         ${
           item.description
@@ -3591,10 +4194,11 @@
 
       bar.style.position = "sticky";
       bar.style.zIndex = "40";
+      // var(--yfc-sale-h) keeps this bar below the sale bar while a sale runs
       bar.style.top =
         position === "fixed" || position === "sticky"
-          ? header.offsetHeight + "px"
-          : "0px";
+          ? "calc(var(--yfc-sale-h, 0px) + " + header.offsetHeight + "px)"
+          : "var(--yfc-sale-h, 0px)";
 
       if (position === "fixed") {
         bar.style.marginTop = header.offsetHeight + "px";
@@ -3603,7 +4207,7 @@
       header.insertAdjacentElement("afterend", bar);
     } else {
       bar.style.position = "sticky";
-      bar.style.top = "0px";
+      bar.style.top = "var(--yfc-sale-h, 0px)";
       bar.style.zIndex = "40";
       document.body.prepend(bar);
     }
@@ -3615,6 +4219,7 @@
       closeSide();
       closeOverlay("yfcEditor");
       closeOverlay("yfcDetail");
+      closeOverlay("yfcSaleEditor");
     });
 
     window.addEventListener("hashchange", routeFromHash);
@@ -3640,5 +4245,14 @@
   refreshHeader();
   loadPublicSettings();
   initYfcNavigation();
+
+  // Sale: load now, then check again every 30 seconds
+  // (customers see a new or stopped sale without refreshing the page).
+  loadSale();
+  setInterval(loadSale, 30000);
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) loadSale();
+  });
 
 })();
