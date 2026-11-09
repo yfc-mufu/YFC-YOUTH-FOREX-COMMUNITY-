@@ -96,6 +96,47 @@
     }
   </style>
 
+  <!-- ===== Animated candlestick background (hero) ===== -->
+  <style>
+    /* Full-width stage that holds the canvas behind the hero */
+    .hero-stage {
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+    }
+
+    #candles {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      display: block;
+      pointer-events: none;
+      /* soft fade at top and bottom so it blends into the page */
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
+              mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
+    }
+
+    /* Keeps the headline readable: darker on the left, lighter on the right + vignette */
+    .hero-stage::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        linear-gradient(90deg, rgba(2, 10, 4, 0.82) 0%, rgba(2, 10, 4, 0.40) 50%, rgba(2, 10, 4, 0.10) 100%),
+        radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.65) 100%);
+    }
+
+    /* Hero content sits above the candles */
+    .hero-stage .hero {
+      position: relative;
+      z-index: 2;
+    }
+  </style>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 
@@ -173,72 +214,80 @@
 
 <main>
 
-  <!-- HERO SECTION -->
+  <!-- HERO STAGE (candles background + hero) -->
 
-  <section class="hero wrap">
+  <div class="hero-stage">
 
-    <div class="hero-copy">
+    <canvas id="candles" aria-hidden="true"></canvas>
 
-      <div class="eyebrow">
-        <span class="pulse"></span>
-        AUTOMATED TRADING SOLUTIONS
+    <!-- HERO SECTION -->
+
+    <section class="hero wrap">
+
+      <div class="hero-copy">
+
+        <div class="eyebrow">
+          <span class="pulse"></span>
+          AUTOMATED TRADING SOLUTIONS
+        </div>
+
+        <h1>
+          TRADE SMART.<br>
+          <span>GROW WITH YFC.</span>
+        </h1>
+
+        <p class="lead">
+          YFC – Youth Forex Community. Tools for disciplined traders.
+          Explore our MT5 trading bots, manage your orders and get support
+          from the YFC community.
+        </p>
+
+        <div class="hero-actions">
+
+          <a class="btn btn-primary" href="#bots">
+            Explore bots <span>↗</span>
+          </a>
+
+          <a class="btn btn-ghost" href="#about">
+            Discover YFC
+          </a>
+
+        </div>
+
+        <div class="hero-meta">
+          <span>● MT5 TOOLS</span>
+          <span>● CUSTOMER SUPPORT</span>
+          <span>● SECURE ORDER RECORDS</span>
+        </div>
+
       </div>
 
-      <h1>
-        TRADE SMART.<br>
-        <span>GROW WITH YFC.</span>
-      </h1>
+      <!-- SECURE FUNDS CARD -->
 
-      <p class="lead">
-        YFC – Youth Forex Community. Tools for disciplined traders.
-        Explore our MT5 trading bots, manage your orders and get support
-        from the YFC community.
-      </p>
+      <aside class="secure-card" aria-label="Funds security">
 
-      <div class="hero-actions">
+        <div class="secure-icon">🔒</div>
 
-        <a class="btn btn-primary" href="#bots">
-          Explore bots <span>↗</span>
-        </a>
+        <h3>YOUR FUNDS ARE SAFE &amp; SECURE</h3>
 
-        <a class="btn btn-ghost" href="#about">
-          Discover YFC
-        </a>
+        <p>
+          Stay calm and shop with confidence! Once you place an order with us,
+          your funds are in trusted and responsible hands. We value your trust
+          and prioritize the security of every transaction.
+        </p>
 
-      </div>
+        <p>
+          Your money is safe, your order is our responsibility,
+          and your satisfaction is our priority.
+        </p>
 
-      <div class="hero-meta">
-        <span>● MT5 TOOLS</span>
-        <span>● CUSTOMER SUPPORT</span>
-        <span>● SECURE ORDER RECORDS</span>
-      </div>
+        <div class="secure-thanks">Thank you for trusting YFC! ❤️</div>
 
-    </div>
+      </aside>
 
-    <!-- SECURE FUNDS CARD -->
+    </section>
 
-    <aside class="secure-card" aria-label="Funds security">
-
-      <div class="secure-icon">🔒</div>
-
-      <h3>YOUR FUNDS ARE SAFE &amp; SECURE</h3>
-
-      <p>
-        Stay calm and shop with confidence! Once you place an order with us,
-        your funds are in trusted and responsible hands. We value your trust
-        and prioritize the security of every transaction.
-      </p>
-
-      <p>
-        Your money is safe, your order is our responsibility,
-        and your satisfaction is our priority.
-      </p>
-
-      <div class="secure-thanks">Thank you for trusting YFC! ❤️</div>
-
-    </aside>
-
-  </section>
+  </div>
 
 
   <!-- TRUST STRIP -->
@@ -867,6 +916,138 @@
         mainBtn.click();
       });
     }
+  })();
+</script>
+
+<!-- ===== Animated neon candlesticks (hero background) ===== -->
+<script>
+  (function () {
+    var canvas = document.getElementById("candles");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+
+    /* ---- Settings: change these to tune the look ---- */
+    var GREEN    = "57,255,20";    // neon green (rgb)
+    var RED      = "255,77,109";   // light neon red (rgb)
+    var CANDLE_W = 16;             // candle body width
+    var GAP      = 10;             // space between candles
+    var SPEED    = 40;             // scroll speed, px per second
+    var OPACITY  = 0.55;           // candle brightness
+    var GLOW     = 14;             // neon glow strength
+    /* -------------------------------------------------- */
+
+    var STEP = CANDLE_W + GAP;
+    var W = 0, H = 0, dpr = 1;
+    var candles = [];
+    var offset = 0;
+    var last = performance.now();
+    var price = 0.5, momentum = 0;
+    var running = true;
+    var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = canvas.clientWidth;
+      H = canvas.clientHeight;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    // One new candle: random walk with momentum, so you get runs of greens then reds
+    function makeCandle() {
+      var open = price;
+      momentum = momentum * 0.6 + (Math.random() - 0.5) * 0.10;
+      var close = open + momentum + (0.5 - open) * 0.10;
+      close = Math.max(0.12, Math.min(0.88, close));
+      var high = Math.max(open, close) + Math.random() * 0.05;
+      var low  = Math.min(open, close) - Math.random() * 0.05;
+      price = close;
+      return { open: open, close: close, high: high, low: low };
+    }
+
+    function fill() {
+      var need = Math.ceil(W / STEP) + 3;
+      while (candles.length < need) candles.push(makeCandle());
+    }
+
+    function yPos(p) { return H * (0.12 + (1 - p) * 0.76); }
+
+    function drawCandle(c, x) {
+      var bull = c.close >= c.open;
+      var col = bull ? GREEN : RED;
+      var yo = yPos(c.open), yc = yPos(c.close);
+      var yh = yPos(c.high), yl = yPos(c.low);
+      var top = Math.min(yo, yc);
+      var bodyH = Math.max(3, Math.abs(yo - yc));
+
+      ctx.shadowColor = "rgba(" + col + ",0.9)";
+      ctx.shadowBlur = GLOW;
+
+      ctx.strokeStyle = "rgba(" + col + "," + OPACITY + ")";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + CANDLE_W / 2, yh);
+      ctx.lineTo(x + CANDLE_W / 2, yl);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(" + col + "," + OPACITY + ")";
+      ctx.fillRect(x, top, CANDLE_W, bodyH);
+    }
+
+    function drawGrid() {
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "rgba(" + GREEN + ",0.05)";
+      ctx.lineWidth = 1;
+      for (var i = 1; i < 6; i++) {
+        var gy = (H / 6) * i;
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(W, gy);
+        ctx.stroke();
+      }
+    }
+
+    function frame(now) {
+      if (!running) return;
+      var dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      if (!reduceMotion) offset += SPEED * dt;
+
+      // When a candle fully leaves the left edge, drop it and add a new one on the right
+      while (offset >= STEP) {
+        offset -= STEP;
+        candles.shift();
+        candles.push(makeCandle());
+      }
+
+      ctx.clearRect(0, 0, W, H);
+      drawGrid();
+      for (var i = 0; i < candles.length; i++) {
+        drawCandle(candles[i], i * STEP - offset);
+      }
+      requestAnimationFrame(frame);
+    }
+
+    window.addEventListener("resize", function () { resize(); fill(); });
+
+    // Pause when the hero is off-screen to save battery/CPU
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) {
+        var visible = entries[0].isIntersecting;
+        if (visible && !running) {
+          running = true;
+          last = performance.now();
+          requestAnimationFrame(frame);
+        } else if (!visible) {
+          running = false;
+        }
+      }).observe(canvas);
+    }
+
+    resize();
+    fill();
+    requestAnimationFrame(frame);
   })();
 </script>
 
