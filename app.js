@@ -7,6 +7,10 @@
 
   const cfg = window.YFC_CONFIG || {};
 
+  // Shown to the admin in Dashboard -> Overview, so you can see at a glance
+  // that the newest app.js is the one your website is really running.
+  const YFC_BUILD = "2026-11-10-visitors";
+
   const configured =
     cfg.SUPABASE_URL?.includes("supabase.co") &&
     !cfg.SUPABASE_URL.includes("YOUR-PROJECT") &&
@@ -1521,6 +1525,126 @@
   }
 
   // ==========================================
+  // VISITOR STATISTICS (numbers are visible to the admin only)
+  // - every visitor's browser logs one anonymous visit per session
+  // - only admins can read the totals (checked by the database)
+  // Needs the yfc_visits table (run visitors-setup.sql once in Supabase).
+  // ==========================================
+
+  function getVisitorId() {
+    try {
+      let id = localStorage.getItem("yfc_vid");
+
+      if (!id) {
+        id = (crypto.randomUUID
+          ? crypto.randomUUID()
+          : Date.now().toString(36) + Math.random().toString(36).slice(2, 12)
+        );
+        localStorage.setItem("yfc_vid", id);
+      }
+
+      return id;
+    } catch {
+      return null;
+    }
+  }
+
+  async function trackVisit() {
+    if (!sb) return;
+
+    // Skip search-engine robots and automated browsers
+    if (/bot|crawl|spider|slurp|headless|lighthouse/i.test(navigator.userAgent) ||
+        navigator.webdriver) {
+      return;
+    }
+
+    try {
+      // One visit per browser session (not on every page change or refresh)
+      if (sessionStorage.getItem("yfc_visit_logged")) return;
+
+      // The admin's own visits are not counted
+      const user = await currentUser();
+
+      if (user && await getAdmin()) return;
+
+      const visitorId = getVisitorId();
+
+      if (!visitorId) return;
+
+      sessionStorage.setItem("yfc_visit_logged", "1");
+
+      await sb.from("yfc_visits").insert({
+        visitor_id: visitorId,
+        page: location.pathname.slice(0, 200)
+      });
+    } catch {
+      // tracking must never break the website
+    }
+  }
+
+  async function renderVisitorStats() {
+    const box = $("visitorStats");
+
+    if (!box || !isAdmin) return;
+
+    box.innerHTML = '<p class="admin-note">Loading visitor numbers...</p>';
+
+    let timeZone = "UTC";
+
+    try {
+      timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {}
+
+    const { data, error } = await sb.rpc("yfc_visit_stats", { tz: timeZone });
+
+    // The admin may have switched tabs while this was loading
+    if (!$("visitorStats")) return;
+
+    if (error) {
+      $("visitorStats").innerHTML = `
+        <div class="notice">
+          ${
+            /yfc_visit_stats|yfc_visits|schema cache|does not exist/i.test(error.message)
+              ? "Visitor statistics need a one-time setup: run visitors-setup.sql in Supabase."
+              : esc(error.message)
+          }
+        </div>
+      `;
+      return;
+    }
+
+    const n = value => Number(value || 0).toLocaleString();
+
+    const tile = (label, visitors, visits) => `
+      <div class="stat">
+        <small>${label}</small>
+        <b>${n(visitors)}</b>
+        <small>${n(visits)} visits</small>
+      </div>
+    `;
+
+    $("visitorStats").innerHTML = `
+      <h3 style="margin:22px 0 10px">Website visitors <small class="admin-note">(only you can see this)</small></h3>
+
+      <div class="stat-grid">
+        ${tile("TODAY", data.today_unique, data.today_visits)}
+        ${tile("LAST 7 DAYS", data.week_unique, data.week_visits)}
+        ${tile("LAST 30 DAYS", data.month_unique, data.month_visits)}
+        ${tile("ALL TIME", data.total_unique, data.total_visits)}
+      </div>
+
+      <p class="yfc-help">
+        The big number is unique visitors (one per browser). A visit is one
+        browsing session. Your own visits and search-engine robots are not counted.
+      </p>
+
+      <button type="button" class="mini-btn" id="visitorRefresh">Refresh numbers</button>
+    `;
+
+    $("visitorRefresh").onclick = renderVisitorStats;
+  }
+
+  // ==========================================
   // DASHBOARD OVERVIEW
   // ==========================================
 
@@ -1569,6 +1693,8 @@
         </div>
       </div>
 
+      ${isAdmin ? '<div id="visitorStats"></div>' : ""}
+
       <div class="notice">
         Welcome, ${esc(getUserName(user))}.
         ${
@@ -1578,8 +1704,12 @@
         }
       </div>
 
-      <p class="admin-note">Signed in as ${esc(user.email)}</p>
+      <p class="admin-note">Signed in as ${esc(user.email)}${
+        isAdmin ? " · app version " + esc(YFC_BUILD) : ""
+      }</p>
     `;
+
+    if (isAdmin) renderVisitorStats();
   }
 
   // ==========================================
@@ -4250,6 +4380,9 @@
   // (customers see a new or stopped sale without refreshing the page).
   loadSale();
   setInterval(loadSale, 30000);
+
+  // Count this visit (anonymous; the numbers are shown to the admin only)
+  trackVisit();
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) loadSale();
