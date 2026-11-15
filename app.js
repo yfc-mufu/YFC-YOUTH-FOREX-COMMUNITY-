@@ -9,7 +9,7 @@
 
   // Shown to the admin in Dashboard -> Overview, so you can see at a glance
   // that the newest app.js is the one your website is really running.
-  const YFC_BUILD = "2026-11-10-visitors";
+  const YFC_BUILD = "2026-11-15-premium";
 
   const configured =
     cfg.SUPABASE_URL?.includes("supabase.co") &&
@@ -4387,5 +4387,224 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) loadSale();
   });
+
+  // ==========================================
+  // YFC PREMIUM BADGE ADD-ON
+  // - admin sees "Premium / Not Premium" buttons under every bot & indicator
+  // - premium items get a shining gold rotating border + gold "PREMIUM" bar
+  // - saved inside yfc_settings (bots / pages JSON) -> NO SQL needed
+  // ==========================================
+
+  (function yfcPremiumAddon() {
+    const st = document.createElement("style");
+    st.id = "yfc-premium-styles";
+
+    st.textContent = `
+      @property --yfc-ang {
+        syntax: "<angle>";
+        inherits: false;
+        initial-value: 0deg;
+      }
+
+      @keyframes yfcPremSpin { to { --yfc-ang: 360deg; } }
+      @keyframes yfcPremShine { from { background-position: 0 0; } to { background-position: -200% 0; } }
+
+      /* ---- premium card: gold glow + rotating gold border ---- */
+      .yfc-premium {
+        position: relative;
+        border-color: #8a6a10 !important;
+        box-shadow: 0 0 18px rgba(255,200,40,.30), 0 0 42px rgba(255,170,0,.14) !important;
+      }
+
+      .yfc-premium::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        padding: 3px;
+        pointer-events: none;
+        z-index: 5;
+        background: conic-gradient(from var(--yfc-ang),
+          #8a5a00, #ffd700 15%, #fff6b0 25%, #ffd700 35%,
+          #8a5a00 50%, #ffd700 65%, #fff6b0 75%, #ffd700 85%, #8a5a00);
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        mask-composite: exclude;
+        animation: yfcPremSpin 3s linear infinite;
+      }
+
+      /* ---- gold bar at the bottom of the card ---- */
+      .yfc-prem-bar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 12px;
+        font: 800 12px/1 "Space Grotesk", system-ui, sans-serif;
+        letter-spacing: .28em;
+        text-transform: uppercase;
+        color: #2b1d00;
+        text-shadow: 0 1px 0 rgba(255,255,255,.35);
+        background: linear-gradient(100deg,#b8860b 0%,#ffd700 25%,#fff6b0 50%,#ffd700 75%,#b8860b 100%);
+        background-size: 200% 100%;
+        animation: yfcPremShine 3.5s linear infinite;
+      }
+
+      .yfc-card .yfc-prem-bar {
+        margin: 8px -14px -14px;
+        border-radius: 0 0 13px 13px;
+      }
+
+      /* ---- admin toggle buttons ---- */
+      .yfc-prem-admin { display: flex; gap: 6px; padding: 10px 0 0; }
+      .bot-card .yfc-prem-admin { padding: 10px 22px 14px; }
+
+      .yfc-prem-opt {
+        flex: 1;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(255,200,40,.45);
+        background: transparent;
+        color: #ffd75e;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .yfc-prem-opt:disabled { opacity: .5; cursor: default; }
+
+      .yfc-prem-opt.on {
+        background: linear-gradient(135deg,#ffd700,#b8860b);
+        border-color: #ffd700;
+        color: #1a1200;
+      }
+
+      .yfc-prem-opt.off.on {
+        background: #262626;
+        border-color: #888;
+        color: #fff;
+      }
+    `;
+
+    document.head.appendChild(st);
+
+    function isPremiumItem(key, id) {
+      try {
+        if (key === "bots") return getBotDetails(id).premium === true;
+        return savedPages?.[key]?.items?.[id]?.premium === true;
+      } catch {
+        return false;
+      }
+    }
+
+    function decorate(card, key, id) {
+      const premium = isPremiumItem(key, id);
+      const admin = !!isAdmin;
+      const sig = [premium ? 1 : 0, admin ? 1 : 0, key, id].join("|");
+
+      if (card.dataset.premSig === sig) return;
+
+      card.dataset.premSig = sig;
+      card.classList.toggle("yfc-premium", premium);
+
+      card
+        .querySelectorAll(":scope > .yfc-prem-admin, :scope > .yfc-prem-bar")
+        .forEach(node => node.remove());
+
+      if (admin) {
+        const box = document.createElement("div");
+        box.className = "yfc-prem-admin";
+
+        box.innerHTML = `
+          <button type="button" class="yfc-prem-opt ${premium ? "on" : ""}"
+            data-prem-set="1" data-prem-key="${esc(key)}" data-prem-id="${esc(id)}">
+            ★ Premium
+          </button>
+          <button type="button" class="yfc-prem-opt off ${premium ? "" : "on"}"
+            data-prem-set="0" data-prem-key="${esc(key)}" data-prem-id="${esc(id)}">
+            Not Premium
+          </button>
+        `;
+
+        card.appendChild(box);
+      }
+
+      if (premium) {
+        const bar = document.createElement("div");
+        bar.className = "yfc-prem-bar";
+        bar.textContent = "★ PREMIUM ★";
+        card.appendChild(bar);
+      }
+    }
+
+    let scanning = false;
+
+    function scan() {
+      if (scanning) return;
+      scanning = true;
+
+      try {
+        document.querySelectorAll(".bot-card, .yfc-card").forEach(card => {
+          const botBtn = card.querySelector("[data-bot]");
+
+          if (botBtn) {
+            decorate(card, "bots", botBtn.dataset.bot);
+            return;
+          }
+
+          const viewBtn = card.querySelector('[data-act="view"]');
+
+          if (viewBtn && currentPageKey) {
+            decorate(card, currentPageKey, viewBtn.dataset.id);
+          }
+        });
+      } finally {
+        scanning = false;
+      }
+    }
+
+    // Admin clicks Premium / Not Premium
+    document.addEventListener("click", async event => {
+      const btn = event.target.closest("[data-prem-set]");
+
+      if (!btn) return;
+
+      event.preventDefault();
+
+      if (!isAdmin) return;
+
+      const makePremium = btn.dataset.premSet === "1";
+      const key = btn.dataset.premKey;
+      const id = btn.dataset.premId;
+
+      if (isPremiumItem(key, id) === makePremium) return;
+
+      const all = document.querySelectorAll("[data-prem-set]");
+      all.forEach(b => { b.disabled = true; });
+
+      try {
+        await saveSectionItem(key, id, { premium: makePremium });
+        toast(makePremium ? "Marked as Premium." : "Premium removed.");
+      } catch (error) {
+        toast("Could not save: " + (error.message || error));
+      }
+
+      document.querySelectorAll("[data-prem-set]").forEach(b => { b.disabled = false; });
+      scan();
+    });
+
+    // Re-apply whenever the website redraws its cards
+    let timer = null;
+
+    new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(scan, 60);
+    }).observe(document.body, { childList: true, subtree: true });
+
+    setInterval(scan, 1500);
+    scan();
+  })();
 
 })();
