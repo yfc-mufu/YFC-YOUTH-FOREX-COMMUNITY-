@@ -9,7 +9,7 @@
 
   // Shown to the admin in Dashboard -> Overview, so you can see at a glance
   // that the newest app.js is the one your website is really running.
-  const YFC_BUILD = "2026-11-18-license-popup";
+  const YFC_BUILD = "2026-11-18-email-giveaway";
 
   const configured =
     cfg.SUPABASE_URL?.includes("supabase.co") &&
@@ -33,6 +33,7 @@
   };
 
   const BOT_IMAGE_BUCKET = "bot-images";
+  const BOT_FILE_BUCKET = "bot-files";   // private bucket for giveaway bot files
   const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
   let mode = "signin";
@@ -1816,6 +1817,12 @@
         <textarea id="orderDetails" rows="3"
           placeholder="Any additional information"></textarea>
 
+        <div class="yfc-status-box ok" id="giveawayNote" hidden>
+          <b>🎁 Free giveaway bot</b>
+          <span>No payment is needed. As soon as you press the button, the bot and its details are emailed to your Gmail address. Please also check your Spam folder.</span>
+        </div>
+
+        <div id="paidOnly">
         <div class="yfc-payment-box">
           <h3>YFC payment instructions</h3>
           <p><b>Payment currency:</b> USDT</p>
@@ -1841,8 +1848,9 @@
             required style="display:inline;width:auto">
           I understand the BEP20 payment instructions.
         </label>
+        </div>
 
-        <button class="btn btn-primary" type="submit">
+        <button class="btn btn-primary" type="submit" id="orderSubmit">
           Submit bot request
         </button>
       </form>
@@ -1862,6 +1870,17 @@
       const box = $("orderPriceBox");
 
       if (!box) return;
+
+      // Free giveaway bot: no payment part, the bot is emailed instantly
+      const gvBot = bots[$("orderBot").value];
+      const gv = gvBot?.giveaway === true && !!gvBot?.filePath;
+
+      if ($("paidOnly")) $("paidOnly").hidden = gv;
+      if ($("giveawayNote")) $("giveawayNote").hidden = !gv;
+      if ($("paymentAcknowledged")) $("paymentAcknowledged").required = !gv;
+      if ($("orderSubmit")) {
+        $("orderSubmit").textContent = gv ? "Get my free bot by email" : "Submit bot request";
+      }
 
       const list = listPriceOf($("orderBot").value);
 
@@ -1938,7 +1957,14 @@
         return;
       }
 
-      toast("Bot request submitted successfully.");
+      const gvOrderBot = bots[$("orderBot").value];
+      const gvOrder = gvOrderBot?.giveaway === true && !!gvOrderBot?.filePath;
+
+      toast(
+        gvOrder
+          ? "Done! Your free bot is being emailed to " + customerGmail + ". Please check Inbox and Spam."
+          : "Bot request submitted successfully."
+      );
 
       selectedBot = $("orderBot").value;
       activeTab = "orders";
@@ -2809,6 +2835,30 @@
               </button>
             </div>
 
+            <div class="yfc-gv-box" data-gv-box="${esc(name)}"
+              style="margin:14px 0;padding:12px;border:1px dashed rgba(180,255,70,.35);border-radius:10px">
+              <label style="display:flex;align-items:center;gap:8px;margin:0 0 8px">
+                <input type="checkbox" data-gv-on style="width:auto"
+                  ${details.giveaway ? "checked" : ""}>
+                🎁 Free giveaway bot (emailed instantly to the customer)
+              </label>
+
+              <input type="file" data-gv-file>
+
+              <p class="yfc-bot-help">
+                ${
+                  details.fileName
+                    ? "Current bot file: " + esc(details.fileName)
+                    : "No bot file uploaded yet."
+                }
+                Choose a file only to add or replace it (max 20 MB, kept private).
+              </p>
+
+              <button type="button" class="mini-btn" data-gv-save="${esc(name)}">
+                Save giveaway settings
+              </button>
+            </div>
+
             <form data-bot-form="${esc(name)}">
               <label>Bot name (shown on website)</label>
               <input name="displayName" required maxlength="60"
@@ -2846,6 +2896,67 @@
       button.onclick = () =>
         changeBotImage(button.dataset.changeImage, button.closest(".yfc-image-row"));
     });
+
+    $$("[data-gv-save]").forEach(button => {
+      button.onclick = () =>
+        saveGiveaway(button.dataset.gvSave, button.closest(".yfc-gv-box"), button);
+    });
+  }
+
+  // Uploads a giveaway bot file into the PRIVATE bot-files bucket.
+  async function uploadBotFile(file, botName) {
+    if (file.size > 20 * 1024 * 1024) {
+      throw new Error("The bot file must be smaller than 20 MB.");
+    }
+
+    const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${botSlug(botName)}/${Date.now()}-${safe}`;
+
+    const { error } = await sb.storage
+      .from(BOT_FILE_BUCKET)
+      .upload(path, file, { upsert: false, contentType: "application/octet-stream" });
+
+    if (error) {
+      throw new Error(
+        /bucket not found/i.test(error.message)
+          ? "Bucket 'bot-files' not found. Run email-setup.sql in Supabase first."
+          : error.message
+      );
+    }
+
+    return { path, name: file.name };
+  }
+
+  async function saveGiveaway(botName, box, button) {
+    const on = box.querySelector("[data-gv-on]").checked;
+    const file = box.querySelector("[data-gv-file]").files[0];
+
+    button.disabled = true;
+
+    try {
+      const patch = { giveaway: on };
+
+      if (file) {
+        const uploaded = await uploadBotFile(file, botName);
+        patch.filePath = uploaded.path;
+        patch.fileName = uploaded.name;
+      }
+
+      const settings = await getWebsiteSettings();
+      const current = (settings.bots || {})[botName] || {};
+
+      if (on && !(patch.filePath || current.filePath)) {
+        throw new Error("Please choose the bot file first.");
+      }
+
+      await saveSectionItem("bots", botName, patch);
+
+      toast(on ? "Giveaway is ON for this bot." : "Giveaway is OFF for this bot.");
+      await renderBotManager();
+    } catch (error) {
+      toast(error.message || "Could not save the giveaway settings.");
+      button.disabled = false;
+    }
   }
 
   async function saveBotsToSettings(updatedBots) {
