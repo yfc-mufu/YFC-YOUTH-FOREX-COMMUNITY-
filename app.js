@@ -9,7 +9,7 @@
 
   // Shown to the admin in Dashboard -> Overview, so you can see at a glance
   // that the newest app.js is the one your website is really running.
-  const YFC_BUILD = "2026-11-18-license";
+  const YFC_BUILD = "2026-11-18-license-b";
 
   const configured =
     cfg.SUPABASE_URL?.includes("supabase.co") &&
@@ -4645,16 +4645,16 @@
 
     function licError(error) {
       const message = String(error?.message || error || "");
+      const code = String(error?.code || "");
 
-      if (/yfc_licenses|relation|schema cache|does not exist/i.test(message)) {
-        return "Database setup missing: run license-setup.sql in Supabase first.";
+      // Real "table missing" errors only
+      if (code === "42P01" || code === "PGRST205" ||
+          /could not find the table|schema cache/i.test(message)) {
+        return "Table yfc_licenses not found. Run license-setup.sql in Supabase. (" + message + ")";
       }
 
-      if (/row-level security|permission|42501/i.test(message)) {
-        return "Only admins can manage licenses.";
-      }
-
-      return message || "Something went wrong.";
+      // Show the real error so it can be fixed
+      return "License error " + code + ": " + (message || "unknown");
     }
 
     async function loadRows() {
