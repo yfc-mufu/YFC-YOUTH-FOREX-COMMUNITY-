@@ -9,7 +9,7 @@
 
   // Shown to the admin in Dashboard -> Overview, so you can see at a glance
   // that the newest app.js is the one your website is really running.
-  const YFC_BUILD = "2026-11-15-premium";
+  const YFC_BUILD = "2026-11-18-license";
 
   const configured =
     cfg.SUPABASE_URL?.includes("supabase.co") &&
@@ -4605,6 +4605,324 @@
 
     setInterval(scan, 1500);
     scan();
+  })();
+
+  // ==========================================
+  // YFC LICENSE MANAGER ADD-ON (admin only)
+  // - adds a "🔑 Licenses" button to the top bar (visible to admins only)
+  // - list of every MT5 account that asked for a license
+  // - Approve / Block / Delete / expiry date / add account manually
+  // Needs the yfc_licenses table (run license-setup.sql once in Supabase).
+  // ==========================================
+
+  (function yfcLicenseAddon() {
+    const st = document.createElement("style");
+
+    st.textContent = `
+      .yfc-lic-panel { max-width: 980px !important; }
+      .yfc-lic-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0 14px; }
+      .yfc-lic-tbl { width:100%; border-collapse:collapse; font-size:12px; }
+      .yfc-lic-tbl th { text-align:left; padding:8px 6px; font-size:10px; letter-spacing:1px; opacity:.65; border-bottom:1px solid rgba(180,255,70,.25); }
+      .yfc-lic-tbl td { padding:9px 6px; border-bottom:1px solid rgba(255,255,255,.08); vertical-align:middle; }
+      .yfc-lic-tbl input[type=date] { padding:5px; border-radius:6px; border:1px solid rgba(180,255,70,.25); background:#151b15; color:#fff; font:inherit; font-size:11px; }
+      .yfc-lic-st { display:inline-block; padding:2px 9px; border-radius:20px; font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+      .yfc-lic-st.pending  { background:rgba(255,200,0,.15); color:#ffd54a; }
+      .yfc-lic-st.approved { background:rgba(57,255,20,.15); color:#39ff14; }
+      .yfc-lic-st.blocked  { background:rgba(255,90,90,.15); color:#ff8a8a; }
+      .yfc-lic-add { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:6px 0 4px; }
+      .yfc-lic-add input { width:100%; box-sizing:border-box; padding:9px; border-radius:8px; border:1px solid rgba(180,255,70,.25); background:#151b15; color:#fff; font:inherit; }
+      .yfc-lic-wrap { overflow-x:auto; }
+    `;
+
+    document.head.appendChild(st);
+
+    let rows = [];
+    let filter = "all";
+    let pollTimer = null;
+
+    const fmt = value => value ? new Date(value).toLocaleString() : "—";
+    const dateOnly = value => value ? new Date(value).toISOString().slice(0, 10) : "";
+
+    function licError(error) {
+      const message = String(error?.message || error || "");
+
+      if (/yfc_licenses|relation|schema cache|does not exist/i.test(message)) {
+        return "Database setup missing: run license-setup.sql in Supabase first.";
+      }
+
+      if (/row-level security|permission|42501/i.test(message)) {
+        return "Only admins can manage licenses.";
+      }
+
+      return message || "Something went wrong.";
+    }
+
+    async function loadRows() {
+      const { data, error } = await sb
+        .from("yfc_licenses")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+
+      rows = data || [];
+    }
+
+    function render() {
+      const box = $("yfcLicenses");
+
+      if (!box) return;
+
+      const body = box.querySelector("[data-lic-body]");
+
+      if (!body) return;
+
+      const shown = rows.filter(row => filter === "all" || row.status === filter);
+
+      // pending first
+      shown.sort((a, b) =>
+        (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1)
+      );
+
+      const pending = rows.filter(row => row.status === "pending").length;
+
+      box.querySelector("[data-lic-count]").textContent =
+        rows.length + " accounts · " + pending + " pending";
+
+      body.innerHTML = shown.length
+        ? shown.map(row => `
+            <tr>
+              <td><b>${esc(row.account_login)}</b></td>
+              <td>${esc(row.broker_server || "—")}</td>
+              <td>${esc(row.customer_name || "—")}<br><small style="opacity:.6">${esc(row.customer_email || "")}</small></td>
+              <td><span class="yfc-lic-st ${esc(row.status)}">${esc(row.status)}</span></td>
+              <td><input type="date" data-lic-exp="${esc(row.id)}" value="${esc(dateOnly(row.expires_at))}"></td>
+              <td><small>${esc(fmt(row.last_check))}</small></td>
+              <td style="white-space:nowrap">
+                <button type="button" class="yfc-btn primary" data-lic-set="approved" data-lic-id="${esc(row.id)}">Approve</button>
+                <button type="button" class="yfc-btn" data-lic-set="blocked" data-lic-id="${esc(row.id)}">Block</button>
+                <button type="button" class="yfc-btn danger" data-lic-del="${esc(row.id)}">🗑</button>
+              </td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="7" class="yfc-empty">No accounts here yet.</td></tr>';
+    }
+
+    async function refresh(showError) {
+      try {
+        await loadRows();
+        render();
+      } catch (error) {
+        if (showError) toast(licError(error));
+      }
+    }
+
+    function closePanel() {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
+    async function openLicensePanel() {
+      if (!isAdmin) {
+        toast("Only admins can manage licenses.");
+        return;
+      }
+
+      const box = ensureOverlay("yfcLicenses");
+
+      box.innerHTML = `
+        <div class="yfc-ov-panel yfc-lic-panel">
+          <button type="button" class="yfc-ov-close" data-ov-close aria-label="Close">✕</button>
+
+          <h2>🔑 Bot licenses</h2>
+          <p class="yfc-help" data-lic-count>Loading...</p>
+
+          <div class="yfc-lic-bar">
+            <button type="button" class="yfc-btn" data-lic-filter="all">All</button>
+            <button type="button" class="yfc-btn" data-lic-filter="pending">Pending</button>
+            <button type="button" class="yfc-btn" data-lic-filter="approved">Approved</button>
+            <button type="button" class="yfc-btn" data-lic-filter="blocked">Blocked</button>
+            <button type="button" class="yfc-btn" data-lic-refresh>↻ Refresh</button>
+          </div>
+
+          <div class="yfc-lic-wrap">
+            <table class="yfc-lic-tbl">
+              <thead>
+                <tr>
+                  <th>MT5 ACCOUNT</th><th>BROKER SERVER</th><th>CUSTOMER</th>
+                  <th>STATUS</th><th>EXPIRES</th><th>LAST CHECK</th><th>ACTION</th>
+                </tr>
+              </thead>
+              <tbody data-lic-body></tbody>
+            </table>
+          </div>
+
+          <h3 style="margin-top:22px">Add an account manually</h3>
+
+          <form data-lic-add>
+            <div class="yfc-lic-add">
+              <input name="login"  inputmode="numeric" placeholder="MT5 account number" required>
+              <input name="name"   placeholder="Customer name">
+              <input name="email"  placeholder="Customer email">
+            </div>
+
+            <label class="yfc-check" style="margin-top:10px">
+              <input type="checkbox" name="approve" checked>
+              Approve immediately (only after you verified the IB code)
+            </label>
+
+            <div class="yfc-editor-actions">
+              <button type="submit" class="yfc-btn primary">Add account</button>
+            </div>
+          </form>
+
+          <p class="yfc-help">
+            New accounts appear here as <b>pending</b> by themselves when the
+            customer attaches the bot. Check the account under your Advantage IB
+            portal first, then press <b>Approve</b>.
+          </p>
+        </div>
+      `;
+
+      box.classList.add("open");
+
+      // one-time listeners for this panel instance
+      box.onclick = async event => {
+        const target = event.target;
+
+        if (target === box || target.closest("[data-ov-close]")) {
+          closeOverlay("yfcLicenses");
+          closePanel();
+          return;
+        }
+
+        const filterBtn = target.closest("[data-lic-filter]");
+
+        if (filterBtn) {
+          filter = filterBtn.dataset.licFilter;
+          render();
+          return;
+        }
+
+        if (target.closest("[data-lic-refresh]")) {
+          refresh(true);
+          return;
+        }
+
+        const setBtn = target.closest("[data-lic-set]");
+
+        if (setBtn) {
+          const { error } = await sb
+            .from("yfc_licenses")
+            .update({ status: setBtn.dataset.licSet })
+            .eq("id", setBtn.dataset.licId);
+
+          if (error) { toast(licError(error)); return; }
+
+          toast(setBtn.dataset.licSet === "approved" ? "Account approved." : "Account blocked.");
+          refresh(true);
+          return;
+        }
+
+        const delBtn = target.closest("[data-lic-del]");
+
+        if (delBtn) {
+          if (!confirm("Delete this license record?")) return;
+
+          const { error } = await sb
+            .from("yfc_licenses")
+            .delete()
+            .eq("id", delBtn.dataset.licDel);
+
+          if (error) { toast(licError(error)); return; }
+
+          toast("Deleted.");
+          refresh(true);
+        }
+      };
+
+      box.onchange = async event => {
+        const input = event.target.closest("[data-lic-exp]");
+
+        if (!input) return;
+
+        const value = input.value ? new Date(input.value + "T23:59:59").toISOString() : null;
+
+        const { error } = await sb
+          .from("yfc_licenses")
+          .update({ expires_at: value })
+          .eq("id", input.dataset.licExp);
+
+        if (error) { toast(licError(error)); return; }
+
+        toast(value ? "Expiry date saved." : "Expiry removed (no limit).");
+        refresh(false);
+      };
+
+      box.querySelector("[data-lic-add]").onsubmit = async event => {
+        event.preventDefault();
+
+        const form = event.target;
+        const login = String(form.elements.login.value).replace(/\D/g, "");
+
+        if (!login) { toast("Enter the MT5 account number."); return; }
+
+        const { error } = await sb.from("yfc_licenses").insert({
+          account_login: Number(login),
+          customer_name: form.elements.name.value.trim(),
+          customer_email: form.elements.email.value.trim(),
+          status: form.elements.approve.checked ? "approved" : "pending"
+        });
+
+        if (error) {
+          toast(/duplicate|unique/i.test(error.message)
+            ? "This account is already in the list."
+            : licError(error));
+          return;
+        }
+
+        form.reset();
+        form.elements.approve.checked = true;
+        toast("Account added.");
+        refresh(true);
+      };
+
+      await refresh(true);
+
+      // new pending accounts show up without pressing refresh
+      closePanel();
+      pollTimer = setInterval(() => {
+        if (!$("yfcLicenses")?.classList.contains("open")) { closePanel(); return; }
+        refresh(false);
+      }, 15000);
+    }
+
+    // Put the "Licenses" button into every top bar, for admins only
+    function placeButtons() {
+      document.querySelectorAll(".yfc-hbar").forEach(bar => {
+        const has = bar.querySelector("[data-yfc-lic]");
+
+        if (isAdmin && !has) {
+          const button = document.createElement("button");
+
+          button.type = "button";
+          button.className = "yfc-hbtn";
+          button.dataset.yfcLic = "1";
+          button.textContent = "🔑 Licenses";
+          button.onclick = openLicensePanel;
+
+          bar.appendChild(button);
+        } else if (!isAdmin && has) {
+          has.remove();
+        }
+      });
+    }
+
+    new MutationObserver(() => setTimeout(placeButtons, 50))
+      .observe(document.body, { childList: true, subtree: true });
+
+    setInterval(placeButtons, 1500);
+    placeButtons();
   })();
 
 })();
