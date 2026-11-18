@@ -9,7 +9,7 @@
 
   // Shown to the admin in Dashboard -> Overview, so you can see at a glance
   // that the newest app.js is the one your website is really running.
-  const YFC_BUILD = "2026-11-18-license-b";
+  const YFC_BUILD = "2026-11-18-license-popup";
 
   const configured =
     cfg.SUPABASE_URL?.includes("supabase.co") &&
@@ -46,6 +46,7 @@
   let activeSale = null;          // { id, percent, message } or null
   let saleBarSig = "";
   let orderPriceRefresh = null;   // set while the "New order" form is open
+  let adAutoShown = false;        // the popup ad opens automatically only once per page load
 
   const $ = id => document.getElementById(id);
   const $$ = selector => [...document.querySelectorAll(selector)];
@@ -1490,7 +1491,8 @@
           ["orders", "Orders & payments"],
           ["tickets", "Tickets"],
           ["settings", "Site settings"],
-          ["botmanager", "Bot Manager"]
+          ["botmanager", "Bot Manager"],
+          ["admanager", "Popup Ad"]
         ]
       : [
           ["overview", "Overview"],
@@ -1522,6 +1524,7 @@
     if (activeTab === "tickets") return renderTickets();
     if (activeTab === "settings" && isAdmin) return renderSettings();
     if (activeTab === "botmanager" && isAdmin) return renderBotManager();
+    if (activeTab === "admanager" && isAdmin) return renderAdManager();
   }
 
   // ==========================================
@@ -3129,6 +3132,9 @@
     applyHeroImage();
     refreshOpenPage();
 
+    // Homepage popup ad (opens once when the website is first loaded)
+    maybeShowAd();
+
     const bots = settings.bots || {};
 
     if ($("mufuStatus")) {
@@ -4350,6 +4356,7 @@
       closeOverlay("yfcEditor");
       closeOverlay("yfcDetail");
       closeOverlay("yfcSaleEditor");
+      closeAd(true);
     });
 
     window.addEventListener("hashchange", routeFromHash);
@@ -4362,6 +4369,401 @@
     if (sb) {
       sb.auth.onAuthStateChange(() => setTimeout(refreshAdminState, 0));
     }
+  }
+
+  // ==========================================
+  // HOMEPAGE POPUP AD
+  // - opens when a visitor loads the website: blurred background,
+  //   the ad image in front, and an X icon to close it
+  // - clicking the image opens the bot / indicator chosen by the admin
+  // - edited by the admin in Dashboard -> "Popup Ad"
+  // - saved inside yfc_settings.pages._site.ad  -> NO SQL needed
+  // ==========================================
+
+  const AD_SESSION_KEY = "yfc_ad_closed";
+  let adStylesAdded = false;
+  let adPrevOverflow = "";
+
+  function getAdConfig() {
+    const ad = savedPages?._site?.ad || {};
+
+    return {
+      enabled: ad.enabled === true,
+      image: ad.image || "",
+      target: ad.target || "",
+      frequency: ad.frequency === "always" ? "always" : "session"
+    };
+  }
+
+  function injectAdStyles() {
+    if (adStylesAdded) return;
+
+    adStylesAdded = true;
+
+    const css = document.createElement("style");
+
+    css.id = "yfc-ad-styles";
+
+    css.textContent = `
+      .yfc-ad-overlay {
+        position:fixed; inset:0; z-index:10250;
+        display:flex; align-items:center; justify-content:center;
+        padding:24px;
+        background:rgba(0,0,0,.55);
+        -webkit-backdrop-filter:blur(10px);
+        backdrop-filter:blur(10px);
+        animation:yfcAdFade .35s ease both;
+      }
+
+      .yfc-ad-box {
+        position:relative;
+        max-width:min(92vw,560px);
+        max-height:86vh;
+        animation:yfcAdPop .4s cubic-bezier(.2,.8,.2,1) both;
+      }
+
+      .yfc-ad-img {
+        display:block;
+        max-width:100%;
+        max-height:86vh;
+        border-radius:16px;
+        border:1px solid rgba(57,255,20,.45);
+        box-shadow:0 20px 70px rgba(0,0,0,.7), 0 0 34px rgba(57,255,20,.22);
+        background:#0a0f0a;
+      }
+
+      .yfc-ad-img.yfc-ad-link { cursor:pointer; }
+
+      .yfc-ad-close {
+        position:absolute; top:-14px; right:-14px; z-index:2;
+        width:38px; height:38px; padding:0;
+        display:flex; align-items:center; justify-content:center;
+        border-radius:50%;
+        border:2px solid #39ff14;
+        background:#050805; color:#39ff14;
+        font-size:18px; font-weight:800; line-height:1;
+        cursor:pointer;
+        box-shadow:0 0 14px rgba(57,255,20,.5);
+      }
+
+      .yfc-ad-close:hover { background:#39ff14; color:#050805; }
+
+      @keyframes yfcAdFade { from { opacity:0; } to { opacity:1; } }
+      @keyframes yfcAdPop {
+        from { opacity:0; transform:scale(.92) translateY(14px); }
+        to   { opacity:1; transform:scale(1) translateY(0); }
+      }
+
+      @media (prefers-reduced-motion:reduce) {
+        .yfc-ad-overlay, .yfc-ad-box { animation:none; }
+      }
+
+      @media (max-width:520px) {
+        .yfc-ad-overlay { padding:18px; }
+        .yfc-ad-close { top:-12px; right:-8px; }
+      }
+    `;
+
+    document.head.appendChild(css);
+  }
+
+  function closeAd(remember) {
+    const box = $("yfcAdPopup");
+
+    if (!box) return;
+
+    box.remove();
+    document.body.style.overflow = adPrevOverflow;
+
+    if (remember) {
+      try {
+        sessionStorage.setItem(AD_SESSION_KEY, getAdConfig().image);
+      } catch {
+        // storage can be blocked; the ad simply shows again next time
+      }
+    }
+  }
+
+  // Opens the bot / indicator the admin picked for this ad.
+  function openAdTarget(target) {
+    closeAd(true);
+
+    const text = String(target || "");
+    const sep = text.indexOf("|");
+
+    if (sep === -1) return;
+
+    const key = text.slice(0, sep);
+    const id = text.slice(sep + 1);
+
+    if (!SECTIONS[key]) return;
+
+    if (key === "bots") {
+      if (!getBotNames().includes(id)) return;
+
+      selectedBot = id;
+
+      if ($("botModalTitle")) {
+        $("botModalTitle").textContent = getBotDetails(id).displayName;
+      }
+
+      renderBotDetails(id);
+      open("botModal");
+      return;
+    }
+
+    goTo(key);
+
+    setTimeout(() => openItemDetail(key, id), 150);
+  }
+
+  // force = true shows it even if it is switched off or was already closed
+  // (used by the admin's "Preview popup" button).
+  function showAdPopup(force) {
+    const ad = getAdConfig();
+
+    if (!ad.image || $("yfcAdPopup")) return;
+
+    if (!force) {
+      if (!ad.enabled) return;
+
+      if (ad.frequency === "session") {
+        try {
+          if (sessionStorage.getItem(AD_SESSION_KEY) === ad.image) return;
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    injectAdStyles();
+
+    // Wait until the picture is loaded, so visitors never see an empty popup.
+    const probe = new Image();
+
+    probe.onload = () => {
+      if ($("yfcAdPopup")) return;
+
+      const hasTarget = String(ad.target || "").includes("|");
+
+      const overlay = document.createElement("div");
+      overlay.id = "yfcAdPopup";
+      overlay.className = "yfc-ad-overlay";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-label", "YFC announcement");
+
+      const box = document.createElement("div");
+      box.className = "yfc-ad-box";
+
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "yfc-ad-close";
+      close.setAttribute("aria-label", "Close ad");
+      close.textContent = "✕";
+      close.onclick = () => closeAd(true);
+
+      const img = document.createElement("img");
+      img.className = "yfc-ad-img" + (hasTarget ? " yfc-ad-link" : "");
+      img.src = ad.image;
+      img.alt = "YFC announcement";
+
+      if (hasTarget) img.onclick = () => openAdTarget(ad.target);
+
+      box.append(close, img);
+      overlay.appendChild(box);
+
+      // Clicking the blurred background also closes the ad.
+      overlay.addEventListener("click", event => {
+        if (event.target === overlay) closeAd(true);
+      });
+
+      adPrevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      document.body.appendChild(overlay);
+    };
+
+    probe.onerror = () => console.warn("[YFC ad] image could not be loaded");
+
+    probe.src = ad.image;
+  }
+
+  function maybeShowAd() {
+    if (adAutoShown) return;
+
+    adAutoShown = true;
+    showAdPopup(false);
+  }
+
+  // ---------- admin: Dashboard -> Popup Ad ----------
+
+  async function renderAdManager() {
+    let settings;
+
+    try {
+      settings = await getWebsiteSettings();
+    } catch (error) {
+      if ($("panelBody")) $("panelBody").textContent = error.message;
+      return;
+    }
+
+    if (!$("panelBody")) return;
+
+    // Loads the latest bots + pages so the list below is up to date.
+    applySavedBotSettings(settings);
+
+    const ad = getAdConfig();
+
+    const targets = Object.keys(SECTIONS).flatMap(key =>
+      getSectionItems(key)
+        .filter(item => item.enabled)
+        .map(item => ({
+          value: key + "|" + item.id,
+          label: SECTIONS[key].icon + " " + SECTIONS[key].label + ": " + item.title
+        }))
+    );
+
+    $("panelBody").innerHTML = `
+      <h3>Homepage popup ad</h3>
+
+      <p class="admin-note">
+        When someone opens your website, the background blurs and this
+        picture appears in front, with an X icon to close it. Clicking the
+        picture takes the visitor to the bot or indicator you choose below.
+      </p>
+
+      <form id="adForm" class="yfc-bot-editor">
+        <label>
+          <input type="checkbox" name="enabled"
+            ${ad.enabled ? "checked" : ""}
+            style="display:inline;width:auto">
+          Show this ad on the website
+        </label>
+
+        <label>Ad image</label>
+
+        <div class="yfc-image-row">
+          ${
+            ad.image
+              ? `<img class="yfc-image-preview" style="width:160px;height:auto;max-height:200px"
+                   src="${esc(ad.image)}" alt="">`
+              : '<span class="yfc-bot-help">No ad image yet</span>'
+          }
+          <input type="file" name="adImage"
+            accept="image/png,image/jpeg,image/webp,image/gif">
+        </div>
+
+        <p class="yfc-bot-help">
+          PNG, JPG, WEBP or GIF, maximum 5 MB.${
+            ad.image ? " Choose a file only to replace the current image." : ""
+          }
+        </p>
+
+        <label>When a visitor clicks the ad, open</label>
+        <select name="target">
+          <option value="">Nothing (image only, no link)</option>
+          ${targets.map(item => `
+            <option value="${esc(item.value)}"
+              ${item.value === ad.target ? "selected" : ""}>
+              ${esc(item.label)}
+            </option>
+          `).join("")}
+        </select>
+
+        <label>How often to show</label>
+        <select name="frequency">
+          <option value="session" ${ad.frequency === "session" ? "selected" : ""}>
+            Once per visit (not again after the visitor closes it)
+          </option>
+          <option value="always" ${ad.frequency === "always" ? "selected" : ""}>
+            Every time the website opens
+          </option>
+        </select>
+
+        <div class="yfc-image-row" style="margin-top:18px">
+          <button class="btn btn-primary" type="submit">Save popup ad</button>
+
+          <button type="button" class="mini-btn" id="adPreview"
+            ${ad.image ? "" : "disabled"}>Preview popup</button>
+
+          ${
+            ad.image
+              ? '<button type="button" class="mini-btn danger" id="adRemove">Remove ad</button>'
+              : ""
+          }
+        </div>
+      </form>
+    `;
+
+    const form = $("adForm");
+
+    $("adPreview").onclick = () => {
+      // Preview shows the saved ad; the dashboard stays open behind it.
+      showAdPopup(true);
+    };
+
+    if ($("adRemove")) {
+      $("adRemove").onclick = async () => {
+        if (!confirm("Remove the popup ad?")) return;
+
+        try {
+          const fresh = await getWebsiteSettings();
+          const pages = fresh.pages || {};
+          const site = { ...(pages._site || {}) };
+
+          delete site.ad;
+
+          await savePagesToSettings({ ...pages, _site: site });
+
+          toast("Popup ad removed.");
+          await renderAdManager();
+        } catch (error) {
+          toast(error.message || "Could not remove the ad.");
+        }
+      };
+    }
+
+    form.onsubmit = async event => {
+      event.preventDefault();
+
+      const submit = form.querySelector("button[type=submit]");
+      submit.disabled = true;
+
+      try {
+        let image = ad.image;
+        const file = form.elements.adImage.files[0];
+
+        if (file) image = await uploadBotImage(file, "popup-ad");
+
+        const enabled = form.elements.enabled.checked;
+
+        if (enabled && !image) {
+          throw new Error("Please choose an ad image first.");
+        }
+
+        const fresh = await getWebsiteSettings();
+        const pages = fresh.pages || {};
+        const site = pages._site || {};
+
+        await savePagesToSettings({
+          ...pages,
+          _site: {
+            ...site,
+            ad: {
+              enabled,
+              image,
+              target: form.elements.target.value,
+              frequency: form.elements.frequency.value
+            }
+          }
+        });
+
+        toast("Popup ad saved.");
+        await renderAdManager();
+      } catch (error) {
+        toast(error.message || "Could not save the ad.");
+        submit.disabled = false;
+      }
+    };
   }
 
   // ==========================================
@@ -4606,6 +5008,7 @@
     setInterval(scan, 1500);
     scan();
   })();
+
 
   // ==========================================
   // YFC LICENSE MANAGER ADD-ON (admin only)
