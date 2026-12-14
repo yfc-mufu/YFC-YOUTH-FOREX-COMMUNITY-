@@ -305,7 +305,8 @@ async function licenseAdminAction(e){
  try{const r=await licenseCall({action:b.dataset.licenseAction,email:b.dataset.email});toast(r.message);await loadLicenseAdmin();}
  catch(err){toast(err.message);b.disabled=false;}
 }
-\nasync function history(){
+
+async function history(){
 
     let q=await db.from("yfc_news_signals")
         .select("*")
@@ -501,7 +502,11 @@ $("#login-form").addEventListener("submit",login);
 
 $("#publish-form").addEventListener("submit",publish);
 
-$("#event-form").addEventListener("submit",schedule);\n$("#license-form").addEventListener("submit",requestGmailActivation);\n$("#license-admin-form").addEventListener("submit",licenseAdminSubmit);\n$("#license-admin-list").addEventListener("click",licenseAdminAction);\n$("#license-refresh").addEventListener("click",loadLicenseAdmin);
+$("#event-form").addEventListener("submit",schedule);
+$("#license-form").addEventListener("submit",requestGmailActivation);
+$("#license-admin-form").addEventListener("submit",licenseAdminSubmit);
+$("#license-admin-list").addEventListener("click",licenseAdminAction);
+$("#license-refresh").addEventListener("click",loadLicenseAdmin);
 
 $("#admin-login-open").onclick=()=>{
     $("#login-modal").hidden=false;
@@ -532,9 +537,10 @@ $("#logout").onclick=async()=>{
 
     let q=await db.auth.getSession();
 
-    session=q.data.session;\n\n    await verify();\n    await checkAppLicense();
+    session=q.data.session;
 
     await verify();
+    await checkAppLicense();
 
     db.auth.onAuthStateChange(async(_,s)=>{
 
