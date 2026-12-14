@@ -309,23 +309,63 @@ async function history(){
 // ADMIN LOGIN
 // =====================================
 
+let otpSent=false;
+
 async function login(e){
 
     e.preventDefault();
 
-    let q=await db.auth.signInWithPassword({
-        email:$("#login-email").value,
-        password:$("#login-password").value
+    const email=$("#login-email").value.trim().toLowerCase();
+    const error=$("#login-error");
+
+    error.textContent="";
+
+    // Only the one approved admin email may request a login code.
+    if(email!=="mustafa.ghauri62@gmail.com"){
+        error.textContent="This email is not authorized for YFC admin access.";
+        return;
+    }
+
+    if(!otpSent){
+        const q=await db.auth.signInWithOtp({
+            email,
+            options:{shouldCreateUser:false}
+        });
+
+        if(q.error){
+            error.textContent=q.error.message;
+            return;
+        }
+
+        otpSent=true;
+        $("#login-otp-wrap").hidden=false;
+        $("#login-email").readOnly=true;
+        $("#login-submit").textContent="VERIFY CODE";
+        error.textContent="A one-time code has been sent to your email.";
+        return;
+    }
+
+    const token=$("#login-otp").value.trim();
+
+    if(!/^\\d{6}$/.test(token)){
+        error.textContent="Enter the 6-digit code sent to your email.";
+        return;
+    }
+
+    const q=await db.auth.verifyOtp({
+        email,
+        token,
+        type:"email"
     });
 
     if(q.error){
-        $("#login-error").textContent=q.error.message;
+        error.textContent=q.error.message;
         return;
     }
 
     $("#login-modal").hidden=true;
-
-    toast("Signed in");
+    $("#login-otp").value="";
+    toast("Email verified. Checking admin access...");
 }
 
 // =====================================
