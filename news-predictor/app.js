@@ -532,7 +532,7 @@ $("#logout").onclick=async()=>{
 
     let q=await db.auth.getSession();
 
-    session=q.data.session;
+    session=q.data.session;\n\n    await verify();\n    await checkAppLicense();
 
     await verify();
 
