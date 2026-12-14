@@ -262,7 +262,50 @@ async function verify(){
 // ADMIN HISTORY
 // =====================================
 
-async function history(){
+
+let appLicenseApproved=false;
+const LICENSE_ENDPOINT="https://qjxlkgltjcyelhcmzrmf.supabase.co/functions/v1/yfc-app-license";
+async function licenseCall(payload){
+ const token=session?.access_token;if(!token)throw new Error("Please verify your Gmail first.");
+ const r=await fetch(LICENSE_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(payload)});
+ const d=await r.json();if(!r.ok)throw new Error(d.error||"License request failed.");return d;
+}
+function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function showLicense(m){$("#license-gate").hidden=false;$("#license-message").textContent=m||"";}
+async function checkAppLicense(){
+ if(!session?.user){appLicenseApproved=false;showLicense("Enter your Gmail and verify the secure link sent to your inbox.");return false;}
+ const email=(session.user.email||"").toLowerCase();
+ if(admin&&email==="mustafa.ghauri62@gmail.com"){$("#license-gate").hidden=true;appLicenseApproved=true;return true;}
+ try{
+  const r=await licenseCall({action:"request",email});
+  if(r.status==="approved"){$("#license-gate").hidden=true;appLicenseApproved=true;return true;}
+  appLicenseApproved=false;showLicense(r.message+" Sign in again after admin approval.");$("#license-email").value=email;return false;
+ }catch(e){appLicenseApproved=false;showLicense(e.message);return false;}
+}
+async function requestGmailActivation(e){
+ e.preventDefault();const email=$("#license-email").value.trim().toLowerCase(),b=$("#license-submit"),m=$("#license-message");
+ b.disabled=true;b.textContent="SENDING VERIFICATION LINK...";m.textContent="";
+ const r=await db.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:"https://youthforexcommunity.netlify.app/news-predictor/"}});
+ b.disabled=false;b.textContent="VERIFY GMAIL & ACTIVATE";
+ m.textContent=r.error?r.error.message:"Verification link sent. Open Gmail and click the link on this device.";
+}
+async function loadLicenseAdmin(){
+ if(!admin)return;const box=$("#license-admin-list");box.textContent="Loading licenses...";
+ try{const r=await licenseCall({action:"list"});if(!r.licenses.length){box.textContent="No Gmail requests yet.";return;}
+ box.innerHTML=r.licenses.map(x=>'<div class="license-row"><div><b>'+escapeHtml(x.email)+'</b><small>'+escapeHtml(x.status)+' · '+fmt(x.created_at)+'</small></div><div class="license-actions">'+(x.status!=="approved"?'<button data-license-action="approve" data-email="'+escapeHtml(x.email)+'">APPROVE</button>':'')+(x.status!=="rejected"?'<button data-license-action="reject" data-email="'+escapeHtml(x.email)+'">REJECT</button>':'')+(x.status!=="disabled"?'<button data-license-action="disable" data-email="'+escapeHtml(x.email)+'">DISABLE</button>':'')+'</div></div>').join("");
+ }catch(e){box.textContent=e.message;}
+}
+async function licenseAdminSubmit(e){
+ e.preventDefault();if(!admin)return;const email=$("#license-admin-email").value.trim().toLowerCase();
+ try{await licenseCall({action:"add",email});toast("Gmail added as pending.");$("#license-admin-email").value="";await loadLicenseAdmin();}
+ catch(err){toast(err.message);}
+}
+async function licenseAdminAction(e){
+ const b=e.target.closest("[data-license-action]");if(!b||!admin)return;b.disabled=true;
+ try{const r=await licenseCall({action:b.dataset.licenseAction,email:b.dataset.email});toast(r.message);await loadLicenseAdmin();}
+ catch(err){toast(err.message);b.disabled=false;}
+}
+\nasync function history(){
 
     let q=await db.from("yfc_news_signals")
         .select("*")
