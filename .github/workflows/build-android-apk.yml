@@ -1,0 +1,70 @@
+name: Build YFC News Predictor APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "news-predictor/**"
+      - ".github/workflows/build-android-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Create Capacitor Android wrapper
+        run: |
+          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          mkdir -p www
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "net.youthforexcommunity.newspredictor",
+            "appName": "YFC News Predictor",
+            "webDir": "www",
+            "server": {
+              "url": "https://youthforexcommunity.netlify.app/news-predictor/",
+              "cleartext": false
+            }
+          }
+          EOF
+          cat > www/index.html <<'EOF'
+          <!doctype html>
+          <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+          <body><p>Opening YFC News Predictor…</p></body></html>
+          EOF
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Publish APK download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: yfc-news-predictor-android
+          name: YFC News Predictor Android APK
+          body: |
+            Install this APK on Android. The app loads the live YFC News Predictor website and requires an internet connection.
+            This is a debug-signed installable APK for direct testing/distribution.
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          overwrite_files: true
+          make_latest: true
