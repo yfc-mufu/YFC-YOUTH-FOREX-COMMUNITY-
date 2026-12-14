@@ -188,7 +188,7 @@ async function analyse(){
     $("#chart-stage").hidden=true;
     $("#result").hidden=true;
 
-    const total=60;
+    const total=30;
 
     for(let left=total;left>0;left--){
 
