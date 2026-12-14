@@ -264,31 +264,54 @@ async function verify(){
 // =====================================
 
 
-let appLicenseApproved=false;
+let appLicenseApproved=false,guestInit=null;
 const LICENSE_ENDPOINT="https://qjxlkgltjcyelhcmzrmf.supabase.co/functions/v1/yfc-app-license";
 async function licenseCall(payload){
- const token=session?.access_token;if(!token)throw new Error("Please verify your Gmail first.");
+ const token=session?.access_token;if(!token)throw new Error("App session is not ready. Please try again.");
  const r=await fetch(LICENSE_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(payload)});
  const d=await r.json();if(!r.ok)throw new Error(d.error||"License request failed.");return d;
 }
 function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function showLicense(m){$("#license-gate").hidden=false;$("#license-message").textContent=m||"";}
+async function ensureAppSession(){
+ if(session?.access_token)return true;
+ if(!guestInit){
+  guestInit=db.auth.signInAnonymously().then(({data,error})=>{
+   if(error)throw error;
+   session=data.session;
+   return true;
+  }).finally(()=>{guestInit=null;});
+ }
+ await guestInit;
+ return !!session?.access_token;
+}
 async function checkAppLicense(){
- if(!session?.user){appLicenseApproved=false;showLicense("Enter your Gmail and verify the secure link sent to your inbox.");return false;}
- const email=(session.user.email||"").toLowerCase();
- if(admin&&email==="mustafa.ghauri62@gmail.com"){$("#license-gate").hidden=true;appLicenseApproved=true;return true;}
+ if(admin){$("#license-gate").hidden=true;appLicenseApproved=true;return true;}
  try{
-  const r=await licenseCall({action:"request",email});
-  if(r.status==="approved"){$("#license-gate").hidden=true;appLicenseApproved=true;return true;}
-  appLicenseApproved=false;showLicense(r.message+" Sign in again after admin approval.");$("#license-email").value=email;return false;
- }catch(e){appLicenseApproved=false;showLicense(e.message);return false;}
+  await ensureAppSession();
+  appLicenseApproved=false;
+  showLicense("Enter your Gmail address and send an activation request. No verification email or link is required.");
+  return false;
+ }catch(e){
+  appLicenseApproved=false;
+  showLicense("Could not start app session. Enable Anonymous Sign-ins in Supabase Authentication settings, then reload. "+e.message);
+  return false;
+ }
 }
 async function requestGmailActivation(e){
- e.preventDefault();const email=$("#license-email").value.trim().toLowerCase(),b=$("#license-submit"),m=$("#license-message");
- b.disabled=true;b.textContent="SENDING VERIFICATION LINK...";m.textContent="";
- const r=await db.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:"https://youthforexcommunity.netlify.app/news-predictor/"}});
- b.disabled=false;b.textContent="VERIFY GMAIL & ACTIVATE";
- m.textContent=r.error?r.error.message:"Verification link sent. Open Gmail and click the link on this device.";
+ e.preventDefault();
+ const email=$("#license-email").value.trim().toLowerCase(),b=$("#license-submit"),m=$("#license-message");
+ if(!email){m.textContent="Enter your Gmail address.";return;}
+ b.disabled=true;b.textContent="SENDING REQUEST...";m.textContent="";
+ try{
+  await ensureAppSession();
+  const r=await licenseCall({action:"request",email});
+  if(r.status==="approved"){
+   appLicenseApproved=true;$("#license-gate").hidden=true;toast("Gmail approved. App activated.");return;
+  }
+  m.textContent=r.message||"Request sent. Wait for admin approval.";
+ }catch(err){m.textContent=err.message||"Could not send activation request.";}
+ finally{b.disabled=false;b.textContent="REQUEST ACTIVATION";}
 }
 async function loadLicenseAdmin(){
  if(!admin)return;const box=$("#license-admin-list");box.textContent="Loading licenses...";
