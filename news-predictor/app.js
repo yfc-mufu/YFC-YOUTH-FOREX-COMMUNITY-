@@ -248,6 +248,7 @@ async function verify(){
     if(admin){
         $("#admin-email").textContent=session.user.email;
         history();
+        loadLicenseAdmin();
 
     }else if(session?.user){
 
@@ -547,6 +548,7 @@ $("#logout").onclick=async()=>{
         session=s;
 
         await verify();
+        await checkAppLicense();
     });
 
     db.channel("yfc-news-feed")
