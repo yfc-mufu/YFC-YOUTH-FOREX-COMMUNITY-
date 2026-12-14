@@ -244,6 +244,7 @@ async function verify(){
     $("#admin-link").hidden=!admin;
     $("#admin-badge").hidden=!admin;
     $("#admin-login-open").hidden=admin;
+    $("#logout").hidden=!admin;
 
     if(admin){
         $("#admin-email").textContent=session.user.email;
@@ -289,12 +290,23 @@ async function checkAppLicense(){
  if(admin){$("#license-gate").hidden=true;appLicenseApproved=true;return true;}
  try{
   await ensureAppSession();
+  const savedEmail=localStorage.getItem("yfc_license_email")||"";
+  if(savedEmail){
+   $("#license-email").value=savedEmail;
+   const r=await licenseCall({action:"request",email:savedEmail});
+   if(r.status==="approved"){
+    $("#license-gate").hidden=true;appLicenseApproved=true;return true;
+   }
+   appLicenseApproved=false;
+   showLicense(r.message||"Your request is pending YFC admin approval.");
+   return false;
+  }
   appLicenseApproved=false;
   showLicense("Enter your Gmail address and send an activation request. No verification email or link is required.");
   return false;
  }catch(e){
   appLicenseApproved=false;
-  showLicense("Could not start app session. Enable Anonymous Sign-ins in Supabase Authentication settings, then reload. "+e.message);
+  showLicense("Could not check activation. Enable Anonymous Sign-ins in Supabase Authentication settings if this is a new device, then reload. "+e.message);
   return false;
  }
 }
@@ -306,6 +318,7 @@ async function requestGmailActivation(e){
  try{
   await ensureAppSession();
   const r=await licenseCall({action:"request",email});
+  localStorage.setItem("yfc_license_email",email);
   if(r.status==="approved"){
    appLicenseApproved=true;$("#license-gate").hidden=true;toast("Gmail approved. App activated.");return;
   }
@@ -546,6 +559,7 @@ $("#mobile-menu").onclick=()=>{
 
 $("#logout").onclick=async()=>{
 
+    if(!admin)return;
     await db.auth.signOut();
 
     page("home");
