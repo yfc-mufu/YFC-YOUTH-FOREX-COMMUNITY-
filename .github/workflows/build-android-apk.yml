@@ -30,7 +30,8 @@ jobs:
 
       - name: Create Capacitor Android wrapper
         run: |
-          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm init -y
+          npm install --save-exact @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           mkdir -p www
           cat > capacitor.config.json <<'EOF'
           {
