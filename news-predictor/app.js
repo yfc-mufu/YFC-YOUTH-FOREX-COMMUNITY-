@@ -458,7 +458,7 @@ $("#login-form").addEventListener("submit",login);
 
 $("#publish-form").addEventListener("submit",publish);
 
-$("#event-form").addEventListener("submit",schedule);
+$("#event-form").addEventListener("submit",schedule);\n$("#license-form").addEventListener("submit",requestGmailActivation);\n$("#license-admin-form").addEventListener("submit",licenseAdminSubmit);\n$("#license-admin-list").addEventListener("click",licenseAdminAction);\n$("#license-refresh").addEventListener("click",loadLicenseAdmin);
 
 $("#admin-login-open").onclick=()=>{
     $("#login-modal").hidden=false;
